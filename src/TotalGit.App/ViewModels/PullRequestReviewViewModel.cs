@@ -739,6 +739,9 @@ public sealed partial class PullRequestReviewViewModel : ObservableObject, IComm
     {
         if (oldValue is not null) oldValue.IsOpen = false;
         if (newValue is not null) newValue.IsOpen = true;
+        // The open file stays in the list whatever is hidden, so leaving a hidden one (or opening one) changes the list.
+        // Posted, so the rows aren't replaced while the list is still handling the click that chose one.
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => UpdateNodes());
         if (SelectedNode?.File != newValue) SelectedNode = newValue is null ? null : ReviewTreeNode.Find(FileNodes, newValue);
         ShowGenerated = false;
         Pr.Composer = null;

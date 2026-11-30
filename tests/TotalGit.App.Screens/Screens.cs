@@ -187,6 +187,35 @@ internal static class Screens
             await Dialog(review, "dialog-merge", () => Run(vm.MergeCommand));
         }
 
+        // A branch reviewed against another ("feature/x..main"), with and without its tests in the list.
+        if (o.Review is { } range && range.Split("..") is [var reviewHead, var reviewBase])
+        {
+            typeof(RepositoryViewModel).GetMethod("ReviewBranch", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(tab, [(reviewHead, reviewBase)]);
+            await Settle(() => Opened.OfType<PullRequestWindow>().Any(), 10);
+            var branchReview = Opened.OfType<PullRequestWindow>().Last();
+            branchReview.Width = o.Width;
+            branchReview.Height = o.Height;
+            var localVm = (PullRequestReviewViewModel)branchReview.DataContext!;
+            await Settle(() => localVm.Files.Count > 0, 10);
+            await Settle(() => false, 2);
+            await Save(branchReview, "local-review");
+            localVm.HideTests = !localVm.HideTests;
+            await Settle(() => false, 1);
+            await Save(branchReview, "local-review-tests-toggled");
+            // A test opened while tests are hidden stays in the list only until another file is opened.
+            if (localVm.Files.FirstOrDefault(f => f.IsTest) is { } test && localVm.Files.FirstOrDefault(f => !f.IsTest) is { } source)
+            {
+                localVm.HideTests = true;
+                localVm.SelectedFile = test;
+                await Settle(() => false, 1);
+                await Save(branchReview, "local-review-test-open");
+                localVm.SelectedFile = source;
+                await Settle(() => false, 1);
+                await Save(branchReview, "local-review-test-left");
+            }
+        }
+
         // Switching theme with the windows open: everything should repaint in the other theme's colours.
         if (Wanted("switched"))
         {
