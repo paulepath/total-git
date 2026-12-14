@@ -103,6 +103,8 @@ public partial class RepositoryViewModel
         _foldedByUser.Clear();
         _unfoldedByUser.Clear();
         _openPersonFolds.Clear();
+        _openUpdates.Clear();
+        _openSweeps.Clear();
         _loadingFilterSettings = true;
         Authors = [Everyone];
         SelectedAuthor = Everyone;
@@ -126,6 +128,7 @@ public partial class RepositoryViewModel
         _loadingFilterSettings = true;
         CurrentBranchOnly = repo.CurrentBranchOnly;
         FoldRuns = repo.FoldRuns;
+        UpdateMergeChoice = UpdateMergeOptions.FirstOrDefault(o => o.View.ToString() == repo.UpdateMerges) ?? UpdateMergeOptions[0];
         _foldedPeople.Clear();
         _foldedPeople.UnionWith(repo.FoldedPeople ?? []);
         _loadingFilterSettings = false;
@@ -137,6 +140,7 @@ public partial class RepositoryViewModel
         var repo = _settings.ForRepository(_state.MainWorkingDirectory);
         repo.CurrentBranchOnly = CurrentBranchOnly;
         repo.FoldRuns = FoldRuns;
+        repo.UpdateMerges = ChangesUpdateMerges ? UpdateMergeMode.ToString() : null;
         repo.FoldedPeople = _foldedPeople.Count == 0 ? null : [.. _foldedPeople.Order(StringComparer.OrdinalIgnoreCase)];
         _settings.Save();
     }
@@ -155,40 +159,41 @@ public partial class RepositoryViewModel
     /// <summary>
     /// The loaded history as the graph shows it: the filters' commits only (lines joined across the rest), then runs
     /// of commits folded into one row (rebased runs automatically, others when the user collapses them). Folded people's
-    /// branches go with the filters, and a row for each is added at the end.
+    /// branches go with the filters, and a row for each is added at the end. Update merges are hidden before all that,
+    /// or folded after it.
     /// </summary>
     private ProjectedHistory ProjectHistory(RepositoryState state)
     {
         var people = FindPersonFolds(state);
-        var projected = ProjectFiltersAndRuns(state);
-        return projected with { Commits = WithPersonFoldRows(projected.Commits, people, state) };
+        var projected = ProjectFiltersAndRuns(state, WithoutHiddenUpdates(state));
+        return WithFoldedUpdates(projected with { Commits = WithPersonFoldRows(projected.Commits, people, state) }, state);
     }
 
-    private ProjectedHistory ProjectFiltersAndRuns(RepositoryState state)
+    private ProjectedHistory ProjectFiltersAndRuns(RepositoryState state, IReadOnlyList<CommitInfo> commits)
     {
-        var filtered = HistoryProjection.Project(_commits, KeepFilter(state));
+        var filtered = HistoryProjection.Project(commits, KeepFilter(state));
         _filteredOut = filtered.Hidden;
 
         // Folding is on: every run folds unless the user opened it. Off: only the runs the user collapsed.
         // A commit with a branch or tag heads its own run, so its label stays on its real row.
-        _foldableRuns = CommitRuns.Find(filtered.Commits, state.Refs.Select(r => r.TargetSha).ToHashSet());
+        _foldableRuns = CommitRuns.Find(filtered.Commits, state.Refs.Select(r => _hiddenUpdates.GetValueOrDefault(r.TargetSha, r.TargetSha)).ToHashSet());
         var folds = _foldableRuns.Where(r => _foldedByUser.Contains(r.Shas[0])
                                              || (FoldRuns && !_unfoldedByUser.Contains(r.Shas[0])))
             .ToList();
         if (folds.Count == 0)
         {
-            _shownAs = filtered.ShownAs;
-            return filtered with { ShownAs = new Dictionary<string, string>() };
+            _shownAs = Through(_hiddenUpdates, filtered.ShownAs);
+            return filtered with { ShownAs = _hiddenUpdates };
         }
 
         var folded = HistoryProjection.Project(filtered.Commits, null, folds);
         // Chain the two for revealing a commit: one the filters hide stands in as its row, which may be folded away.
         // The returned map stays fold-only: branch labels move into a fold's row (it holds their commit), but not
-        // onto a commit the filters left in place of theirs.
+        // onto a commit the filters left in place of theirs. A hidden update merge's label goes on the commit it sat on.
         var shownAs = new Dictionary<string, string>(folded.ShownAs);
         foreach (var (sha, row) in filtered.ShownAs) shownAs[sha] = folded.ShownAs.GetValueOrDefault(row, row);
-        _shownAs = shownAs;
-        return folded with { Hidden = filtered.Hidden + folded.Hidden };
+        _shownAs = Through(_hiddenUpdates, shownAs);
+        return folded with { Hidden = filtered.Hidden + folded.Hidden, ShownAs = Through(_hiddenUpdates, folded.ShownAs) };
     }
 
     /// <summary>Which commits the filters keep, or null when no filter is on.</summary>

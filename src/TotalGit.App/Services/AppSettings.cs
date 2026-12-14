@@ -33,6 +33,9 @@ public sealed class RepoSettings
     /// <summary>The graph folds runs of consecutive commits on one line into one row.</summary>
     public bool FoldRuns { get; set; } = true;
 
+    /// <summary>"Fold" or "Hide" merges that only bring a branch up to date with a main line; null shows them.</summary>
+    public string? UpdateMerges { get; set; }
+
     /// <summary>People (by email) whose own branches the graph folds into one row.</summary>
     public List<string>? FoldedPeople { get; set; }
 }

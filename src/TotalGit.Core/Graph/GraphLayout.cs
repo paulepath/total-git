@@ -52,56 +52,70 @@ public sealed class GraphLayoutBuilder(IReadOnlySet<string>? trunk = null)
         foreach (var commit in commits) _rows.Add(Layout(commit));
     }
 
+    /// <summary>A commit's node: its lane, and the lanes that come down into it.</summary>
+    private sealed record Node(CommitInfo Commit, int Lane, int Color, List<int> Converging);
+
+    /// <summary>Lays out one row: one commit's node, or a node for each merge of a sweep.</summary>
     private GraphRow Layout(CommitInfo commit)
     {
         var lanes = _lanes;
         var segments = new List<GraphSegment>();
-
-        var converging = new List<int>();
-        for (var i = 0; i < lanes.Count; i++)
-            if (lanes[i]?.ExpectedSha == commit.Sha) converging.Add(i);
-
-        int nodeLane;
-        int nodeColor;
-        if (converging.Count > 0)
+        var nodes = new List<Node>();
+        // Lanes that start on this row, so have no line coming down from above.
+        var started = new HashSet<int>();
+        foreach (var c in commit.Sweep ?? [commit])
         {
-            // A main-line branch keeps its lane where others join it, so its line stays straight.
-            nodeLane = converging.FirstOrDefault(i => lanes[i]!.Trunk, converging[0]);
-            nodeColor = lanes[nodeLane]!.Color;
-        }
-        else
-        {
-            nodeLane = FirstFree(exclude: null);
-            nodeColor = _nextColor++ % GraphLayout.PaletteSize;
-            Set(nodeLane, new Lane(commit.Sha, nodeColor));
+            var converging = new List<int>();
+            for (var i = 0; i < lanes.Count; i++)
+                if (lanes[i]?.ExpectedSha == c.Sha) converging.Add(i);
+
+            if (converging.Count > 0)
+            {
+                // A main-line branch keeps its lane where others join it, so its line stays straight.
+                var lane = converging.FirstOrDefault(i => lanes[i]!.Trunk, converging[0]);
+                nodes.Add(new Node(c, lane, lanes[lane]!.Color, converging));
+            }
+            else
+            {
+                var lane = FirstFree(exclude: null);
+                var color = _nextColor++ % GraphLayout.PaletteSize;
+                Set(lane, new Lane(c.Sha, color));
+                started.Add(lane);
+                nodes.Add(new Node(c, lane, color, converging));
+            }
         }
 
-        // Top half: converging lanes curve into the node, all others pass straight through.
+        // Top half: converging lanes curve into their node, all others pass straight through.
         for (var i = 0; i < lanes.Count; i++)
         {
             var lane = lanes[i];
-            if (lane is null || (i == nodeLane && converging.Count == 0)) continue;
-            segments.Add(converging.Contains(i)
-                ? new GraphSegment(i, RowAnchor.Top, nodeLane, RowAnchor.Middle, lane.Color, lane.Trunk && i == nodeLane)
+            if (lane is null || started.Contains(i)) continue;
+            segments.Add(nodes.FirstOrDefault(n => n.Converging.Contains(i)) is { } node
+                ? new GraphSegment(i, RowAnchor.Top, node.Lane, RowAnchor.Middle, lane.Color, lane.Trunk && i == node.Lane)
                 : new GraphSegment(i, RowAnchor.Top, i, RowAnchor.Bottom, lane.Color, lane.Trunk));
         }
 
         var freedThisRow = new HashSet<int>();
-        foreach (var i in converging.Where(i => i != nodeLane))
+        foreach (var node in nodes)
         {
-            lanes[i] = null;
-            freedThisRow.Add(i);
+            foreach (var i in node.Converging.Where(i => i != node.Lane))
+            {
+                lanes[i] = null;
+                freedThisRow.Add(i);
+            }
         }
 
         // Bottom half: first parent continues in the node's lane, extra parents branch out.
-        var parents = commit.ParentShas;
-        if (parents.Count == 0)
+        foreach (var (c, nodeLane, nodeColor, _) in nodes)
         {
-            lanes[nodeLane] = null;
-        }
-        else
-        {
-            var onTrunk = trunk is not null && trunk.Contains(commit.Sha) && trunk.Contains(parents[0]);
+            var parents = c.ParentShas;
+            if (parents.Count == 0)
+            {
+                lanes[nodeLane] = null;
+                continue;
+            }
+
+            var onTrunk = trunk is not null && trunk.Contains(c.Sha) && trunk.Contains(parents[0]);
             lanes[nodeLane]!.ExpectedSha = parents[0];
             lanes[nodeLane]!.Trunk = onTrunk;
             segments.Add(new GraphSegment(nodeLane, RowAnchor.Middle, nodeLane, RowAnchor.Bottom, nodeColor, onTrunk));
@@ -128,7 +142,9 @@ public sealed class GraphLayoutBuilder(IReadOnlySet<string>? trunk = null)
         _maxLanes = Math.Max(_maxLanes, lanes.Count);
         while (lanes.Count > 0 && lanes[^1] is null) lanes.RemoveAt(lanes.Count - 1);
 
-        return new GraphRow(commit, nodeLane, nodeColor, segments);
+        var last = nodes.MaxBy(n => n.Lane)!;
+        return new GraphRow(commit, last.Lane, last.Color, segments,
+            commit.Sweep is null ? null : nodes.Select(n => new GraphDot(n.Lane, n.Color)).ToArray());
     }
 
     private int FirstFree(HashSet<int>? exclude)

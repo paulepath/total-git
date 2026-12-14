@@ -164,6 +164,25 @@ internal static class Screens
             tab.StopFoldingPersonCommand.Execute(foldEmail);
         }
 
+        // Update merges: shown, folded (then one sweep opened), hidden (then one commit's opened).
+        if (Wanted("updates"))
+        {
+            foreach (var option in tab.UpdateMergeOptions)
+            {
+                tab.UpdateMergeChoice = option;
+                await Settle(() => false, 1.5);
+                await Save(main, $"updates-{option.View.ToString().ToLowerInvariant()}");
+                if (option.View == UpdateMergeView.Fold && tab.Graph!.Layout.Rows.FirstOrDefault(r => r.Commit.Sweep is not null) is { } sweep)
+                    tab.ToggleSweepCommand.Execute(CommitInfo.UpdateSweepOf(sweep.Commit.Sha));
+                else if (option.View == UpdateMergeView.Hide && tab.Graph!.UpdateGroups.Keys.FirstOrDefault() is { } updated)
+                    tab.ToggleUpdatesCommand.Execute(updated);
+                else continue;
+                await Settle(() => false, 0.8);
+                await Save(main, $"updates-{option.View.ToString().ToLowerInvariant()}-open");
+            }
+            tab.UpdateMergeChoice = tab.UpdateMergeOptions[0];
+        }
+
         if (o.Pr is { } number)
         {
             var list = (IReadOnlyList<PullRequestSummary>)typeof(RepositoryViewModel)

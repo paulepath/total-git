@@ -35,10 +35,18 @@ public sealed record CommitInfo(
     /// <summary>The person (email, lower case) a folded-person row stands for; null for any other SHA.</summary>
     public static string? PersonFoldOf(string sha) => sha.StartsWith(PersonFoldPrefix, StringComparison.Ordinal) ? sha[PersonFoldPrefix.Length..] : null;
 
-    /// <summary>A row that isn't a commit, by its SHA: a WIP row, a new branch's row or a folded person's row.</summary>
+    private const string UpdateSweepPrefix = "UPDATE-SWEEP:";
+
+    /// <summary>Pseudo-SHA of the row standing for a sweep of update merges, named by the last (oldest) of them.</summary>
+    public static string UpdateSweepSha(string lastSha) => UpdateSweepPrefix + lastSha;
+
+    /// <summary>The last merge of the sweep a row stands for; null for any other SHA.</summary>
+    public static string? UpdateSweepOf(string sha) => sha.StartsWith(UpdateSweepPrefix, StringComparison.Ordinal) ? sha[UpdateSweepPrefix.Length..] : null;
+
+    /// <summary>A row that isn't a commit, by its SHA: a WIP row, a new branch's row, a folded person's or a sweep's.</summary>
     public static bool IsPlaceholderSha(string sha) =>
         sha.StartsWith(WorkingTreeSha, StringComparison.Ordinal) || sha.StartsWith(NewBranchPrefix, StringComparison.Ordinal)
-        || sha.StartsWith(PersonFoldPrefix, StringComparison.Ordinal);
+        || sha.StartsWith(PersonFoldPrefix, StringComparison.Ordinal) || sha.StartsWith(UpdateSweepPrefix, StringComparison.Ordinal);
 
     /// <summary>For a new branch's row, the branch.</summary>
     public string? NewBranchName { get; init; }
@@ -46,8 +54,11 @@ public sealed record CommitInfo(
     /// <summary>The row standing for one person's folded branches (the author fields name them).</summary>
     public bool IsPersonFold { get; init; }
 
-    /// <summary>A row that isn't a commit: a WIP row, a new branch's row or a folded person's row.</summary>
-    public bool IsPlaceholder => IsWorkingTree || NewBranchName is not null || IsPersonFold;
+    /// <summary>For a row standing for a sweep of update merges, those merges, newest first.</summary>
+    public IReadOnlyList<CommitInfo>? Sweep { get; init; }
+
+    /// <summary>A row that isn't a commit: a WIP row, a new branch's row, a folded person's or a sweep's.</summary>
+    public bool IsPlaceholder => IsWorkingTree || NewBranchName is not null || IsPersonFold || Sweep is not null;
 
     /// <summary>When the commit was written (a rebase rewrites this but keeps the author date); null when unknown.</summary>
     public DateTimeOffset? CommitDate { get; init; }

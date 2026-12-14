@@ -18,6 +18,8 @@
   branches or tags, each gets its own line.
 - **Main lines drawn thicker**: whichever branches your branch rules mark as main lines (main, features, bugs…).
 - **Fold commit runs**: consecutive commits on one line fold into a single "N commits" row; expand it with a click.
+- **Update merges**: merges that only bring a branch up to date with a main line can be hidden, or folded so that
+  merging it into many branches is one row. A merge where someone fixed a conflict always shows.
 - **Filters**: show one developer's commits, or only the current branch's path back to main.
 - **History search**: find loaded commits by message, SHA prefix or author, with previous/next matches. Search
   includes message bodies and says when more history remains to load.

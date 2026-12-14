@@ -39,6 +39,7 @@ public sealed class CommitGraphView : Control
     private const double GraphPadding = 10;
     private const double NodeRadius = 13; // fills the 26px row band
     private const double MergeDotRadius = 6;
+    private const double SweepDotRadius = 5;
     private const double SplitterGrab = 4;
     private const double MinColumnWidth = 50;
     private const double CornerRadius = 8;
@@ -57,6 +58,8 @@ public sealed class CommitGraphView : Control
 
     private static readonly Geometry ChevronDownIcon = Geometry.Parse("M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z");
     private static readonly Geometry ChevronRightIcon = Geometry.Parse("M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z");
+    private static readonly Geometry UpdateIcon = Geometry.Parse(
+        "M12,18A6,6 0 0,1 6,12C6,11 6.25,10.03 6.7,9.2L5.24,7.74C4.46,8.97 4,10.43 4,12A8,8 0 0,0 12,20V23L16,19L12,15M12,4V1L8,5L12,9V6A6,6 0 0,1 18,12C18,13 17.75,13.97 17.3,14.8L18.76,16.26C19.54,15.03 20,13.57 20,12A8,8 0 0,0 12,4Z");
     private static readonly IBrush FoldChipBrush = Palette.FoldChip;
     private static readonly Geometry CheckIcon = Geometry.Parse("M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z");
     private static readonly Geometry LaptopIcon = Geometry.Parse(
@@ -103,6 +106,9 @@ public sealed class CommitGraphView : Control
     private AvatarCache? _avatarCache;
     private Dictionary<string, List<RefBadge>> _badgesBySha = [];
     private Dictionary<string, int> _rowBySha = [];
+
+    /// <summary>Rows of update merge sweeps that several branches point into, with how many.</summary>
+    private Dictionary<string, int> _sweepBranches = [];
     private string? _headSha;
     private double _offset;
     private int _hoverRow = -1;
@@ -240,6 +246,12 @@ public sealed class CommitGraphView : Control
     /// <summary>A folded person's row was opened or folded again (their email).</summary>
     public event Action<string>? PersonFoldToggleRequested;
 
+    /// <summary>The count of update merges on a commit was clicked: show them, or hide them again (the commit's SHA).</summary>
+    public event Action<string>? UpdatesToggleRequested;
+
+    /// <summary>A sweep of update merges was opened (its last merge's SHA).</summary>
+    public event Action<string>? SweepOpenRequested;
+
     /// <summary>Raised on right-click with the commit under the pointer.</summary>
     public event Action<CommitInfo, Point>? CommitContextRequested;
 
@@ -355,6 +367,7 @@ public sealed class CommitGraphView : Control
         var data = Data;
         _rowBySha = [];
         _badgesBySha = [];
+        _sweepBranches = [];
         _headSha = null;
         _rowTops = [0];
         if (data is null) return;
@@ -362,6 +375,13 @@ public sealed class CommitGraphView : Control
         var rows = data.Layout.Rows;
         for (var i = 0; i < rows.Count; i++) _rowBySha[rows[i].Commit.Sha] = i;
         _badgesBySha = RefBadge.Build(data);
+        // A sweep's row would be a line per branch tall: it says how many there are instead.
+        foreach (var row in rows)
+        {
+            if (row.Commit.Sweep is null || !_badgesBySha.TryGetValue(row.Commit.Sha, out var tips) || tips.Count < 2) continue;
+            _badgesBySha.Remove(row.Commit.Sha);
+            _sweepBranches[row.Commit.Sha] = tips.Count;
+        }
         _headSha = data.Refs.FirstOrDefault(r => r.IsCurrent)?.TargetSha;
 
         _prRows = [];
@@ -627,6 +647,20 @@ public sealed class CommitGraphView : Control
         }
 
         var row = RowAt(point.Position.Y);
+        if (point.Properties.IsLeftButtonPressed && UpdatesChipAt(point.Position) is { } updatesOn)
+        {
+            // The second press of a double-click would undo the first.
+            if (e.ClickCount == 1) UpdatesToggleRequested?.Invoke(updatesOn);
+            e.Handled = true;
+            return;
+        }
+        if (row >= 0 && point.Properties.IsLeftButtonPressed && Rows[row].Commit is { Sweep: not null } sweepRow
+            && (e.ClickCount == 2 || (point.Position.X >= MessageLeft - 4 && point.Position.X <= MessageLeft + FoldChevronWidth)))
+        {
+            SweepOpenRequested?.Invoke(CommitInfo.UpdateSweepOf(sweepRow.Sha)!);
+            e.Handled = true;
+            return;
+        }
         if (row >= 0 && point.Properties.IsLeftButtonPressed && Data?.PersonFolds.GetValueOrDefault(Rows[row].Commit.Sha) is { } personFold
             && (e.ClickCount == 2 || (point.Position.X >= MessageLeft - 4 && point.Position.X <= MessageLeft + FoldChevronWidth)))
         {
@@ -789,6 +823,11 @@ public sealed class CommitGraphView : Control
         var card = GhostAt(p.Y) ? Data?.PullRequest?.Card
             : RefAt(p) is { } r ? PullRequestCardFor?.Invoke(r)
             : null;
+        var updatesOn = card is null ? UpdatesChipAt(p) : null;
+        if (updatesOn is not null && Data!.UpdateGroups.GetValueOrDefault(updatesOn) is { } updates)
+            card = $"{Counted(updates.Count, "merge")} above this commit only brought the branch up to date.\nClick to {(updates.Open ? "hide" : "show")} {(updates.Count == 1 ? "it" : "them")}.";
+        else if (card is null && row >= 0 && Rows[row].Commit is { Sweep: not null } sweepRow && OverSweep(p, row))
+            card = SweepTip(sweepRow);
         var overNode = card is null && row >= 0 && Math.Abs(p.X - LaneX(Rows[row].Lane)) <= NodeRadius
                                     && Math.Abs(p.Y - (RowTop(row) + RowHeight / 2)) <= NodeRadius;
         if (card is null && !overNode) _tipSuppressed = false;
@@ -1057,6 +1096,13 @@ public sealed class CommitGraphView : Control
     private void DrawConnector(DrawingContext ctx, int i)
     {
         var row = Rows[i];
+        if (_sweepBranches.TryGetValue(row.Commit.Sha, out var tips))
+        {
+            var cy = RowTop(i) + RowHeight / 2;
+            ctx.DrawLine(_connectorPens[row.ColorIndex], new Point(SweepBranchesChip(tips, cy).Box.Right + 4, cy),
+                new Point(LaneX(row.Dots.Min(d => d.Lane)), cy));
+            return;
+        }
         if (!_badgesBySha.TryGetValue(row.Commit.Sha, out var badges)) return;
         var y = RowTop(i) + RowHeight / 2;
         // Start after the (first) pill so the line doesn't show through its translucent fill.
@@ -1123,6 +1169,14 @@ public sealed class CommitGraphView : Control
         var center = new Point(LaneX(row.Lane), RowTop(i) + RowHeight / 2);
         var brush = _laneBrushes[row.ColorIndex];
 
+        // A sweep of update merges: each one's dot, on its branch's line.
+        if (row.Dots.Count > 0)
+        {
+            foreach (var dot in row.Dots)
+                ctx.DrawEllipse(_laneBrushes[dot.ColorIndex], null, new Point(LaneX(dot.Lane), center.Y), SweepDotRadius, SweepDotRadius);
+            return;
+        }
+
         if (row.Commit.IsWorkingTree)
         {
             ctx.DrawEllipse(BackgroundBrush, WipPen, center, NodeRadius - 1, NodeRadius - 1);
@@ -1176,6 +1230,16 @@ public sealed class CommitGraphView : Control
         var c = Rows[i].Commit;
         var top = RowTop(i);
         var messageWidth = Math.Max(0, (ShowMetaColumns ? AuthorLeft : width) - MessageLeft - 12);
+        if (UpdatesChip(i) is { } updates)
+        {
+            var (box, text, open) = updates;
+            ctx.DrawRectangle(open ? Palette.SelectedFill : FoldChipBrush, null, new RoundedRect(box, box.Height / 2));
+            var ink = open ? Palette.SelectedFillText : MutedTextBrush;
+            DrawIcon(ctx, UpdateIcon, box.X + 6, box.Center.Y - 6, 12, ink);
+            text.SetForegroundBrush(ink);
+            ctx.DrawText(text, new Point(box.X + 22, box.Center.Y - text.Height / 2));
+            messageWidth = Math.Max(0, box.X - MessageLeft - 10);
+        }
 
         if (c.IsWorkingTree)
         {
@@ -1198,7 +1262,12 @@ public sealed class CommitGraphView : Control
         }
 
         var fold = Data?.Folds.GetValueOrDefault(c.Sha);
-        if (Data?.PersonFolds.GetValueOrDefault(c.Sha) is { } person)
+        var authors = fold?.Authors ?? c.Sweep?.Select(m => m.AuthorName).Distinct().ToList();
+        if (c.Sweep is { } sweep)
+        {
+            DrawSweepText(ctx, sweep, top, messageWidth);
+        }
+        else if (Data?.PersonFolds.GetValueOrDefault(c.Sha) is { } person)
         {
             DrawPersonFoldText(ctx, person, top, messageWidth);
         }
@@ -1213,7 +1282,7 @@ public sealed class CommitGraphView : Control
         }
 
         if (!ShowMetaColumns) return;
-        var who = fold is null || fold.Authors.Count <= 1 ? c.AuthorName : $"{fold.Authors[0]} +{fold.Authors.Count - 1}";
+        var who = authors is null || authors.Count <= 1 ? c.AuthorName : $"{authors[0]} +{authors.Count - 1}";
         var author = Text(who, 12, MutedTextBrush, _typeface, AuthorColumnWidth - 12);
         ctx.DrawText(author, new Point(AuthorLeft, top + (RowHeight - author.Height) / 2));
         var date = Text(DateText.Relative(fold?.To ?? c.AuthorDate), 12, MutedTextBrush, _typeface, DateColumnWidth - 12);
@@ -1239,6 +1308,67 @@ public sealed class CommitGraphView : Control
         var rest = MessageLeft + width - x;
         if (rest <= 20) return;
         var msg = Text(newest.MessageShort, 13, MutedTextBrush, _typeface, rest);
+        ctx.DrawText(msg, new Point(x, cy - msg.Height / 2));
+    }
+
+    /// <summary>
+    /// The count of update merges on row <paramref name="i"/>, at the right of its message (just the number when the
+    /// column is narrow); null when it has none.
+    /// </summary>
+    private (Rect Box, FormattedText Text, bool Open)? UpdatesChip(int i)
+    {
+        if (Data?.UpdateGroups.GetValueOrDefault(Rows[i].Commit.Sha) is not { } group) return null;
+        var right = ShowMetaColumns ? AuthorLeft - 16 : Bounds.Width - 10;
+        var text = Text(right - MessageLeft < 260 ? $"{group.Count}" : Counted(group.Count, "update"), 11.5, MutedTextBrush, _typeface);
+        var width = text.Width + 30;
+        return (new Rect(Math.Max(MessageLeft, right - width), RowTop(i) + RowHeight / 2 - 9, width, 18), text, group.Open);
+    }
+
+    /// <summary>The commit whose count of update merges is under <paramref name="p"/>, if any.</summary>
+    private string? UpdatesChipAt(Point p) =>
+        RowAt(p.Y) is >= 0 and var row && UpdatesChip(row) is { } chip && chip.Box.Inflate(3).Contains(p) ? Rows[row].Commit.Sha : null;
+
+    /// <summary>Whether the pointer is on one of a sweep's dots, or on its count of branches.</summary>
+    private bool OverSweep(Point p, int row)
+    {
+        var cy = RowTop(row) + RowHeight / 2;
+        return Rows[row].Dots.Any(d => Math.Abs(p.X - LaneX(d.Lane)) <= SweepDotRadius + 3 && Math.Abs(p.Y - cy) <= SweepDotRadius + 3)
+               || (_sweepBranches.TryGetValue(Rows[row].Commit.Sha, out var tips) && SweepBranchesChip(tips, cy).Box.Contains(p));
+    }
+
+    private static string SweepTip(CommitInfo row)
+    {
+        const int most = 15;
+        var sweep = row.Sweep!;
+        var from = UpdateMerges.SourceBranch(sweep[0].MessageShort) ?? "A main branch";
+        var names = sweep.Select(m => UpdateMerges.TargetBranch(m.MessageShort) ?? m.MessageShort).ToList();
+        var rest = names.Count > most ? $"\nand {names.Count - most} more" : "";
+        return $"{from} was merged into these branches, with no other changes:\n\n{string.Join('\n', names.Take(most))}{rest}\n\nDouble-click to show the merges.";
+    }
+
+    /// <summary>A sweep's count of the branches whose tips are in it, where their labels would go.</summary>
+    private (Rect Box, FormattedText Text) SweepBranchesChip(int branches, double cy)
+    {
+        var text = Text(Counted(branches, "branch", "branches"), 12, PrimaryTextBrush, _typeface, Math.Max(10, PillMaxWidth - 18));
+        return (new Rect(PillLeft, cy - PillHeight / 2, text.Width + 18, PillHeight), text);
+    }
+
+    /// <summary>A sweep of update merges: a chevron to open it, what was merged, and into how many branches.</summary>
+    private void DrawSweepText(DrawingContext ctx, IReadOnlyList<CommitInfo> sweep, double top, double width)
+    {
+        var cy = top + RowHeight / 2;
+        DrawIcon(ctx, ChevronRightIcon, MessageLeft, cy - 7, 14, MutedTextBrush);
+        var x = MessageLeft + FoldChevronWidth;
+        var branches = Counted(sweep.Count, "branch", "branches");
+        var from = UpdateMerges.SourceBranch(sweep[0].MessageShort);
+        var name = Text(from ?? branches, 12.5, PrimaryTextBrush, _boldTypeface, Math.Max(10, width - FoldChevronWidth - 14));
+        var chip = new Rect(x, cy - 9, name.Width + 14, 18);
+        ctx.DrawRectangle(FoldChipBrush, null, new RoundedRect(chip, 9));
+        ctx.DrawText(name, new Point(x + 7, cy - name.Height / 2));
+        x = chip.Right + 8;
+        var rest = MessageLeft + width - x;
+        if (rest <= 20) return;
+        var msg = Text(from is null ? "brought up to date" : $"into {branches}", 13, MutedTextBrush, _typeface, rest);
         ctx.DrawText(msg, new Point(x, cy - msg.Height / 2));
     }
 
@@ -1308,8 +1438,15 @@ public sealed class CommitGraphView : Control
     private void DrawBadges(DrawingContext ctx, int i)
     {
         var row = Rows[i];
-        if (!_badgesBySha.TryGetValue(row.Commit.Sha, out var badges)) return;
         var cy = RowTop(i) + RowHeight / 2;
+        if (_sweepBranches.TryGetValue(row.Commit.Sha, out var tips))
+        {
+            var (box, text) = SweepBranchesChip(tips, cy);
+            ctx.DrawRectangle(FoldChipBrush, null, new RoundedRect(box, PillHeight / 2));
+            ctx.DrawText(text, new Point(box.X + 9, cy - text.Height / 2));
+            return;
+        }
+        if (!_badgesBySha.TryGetValue(row.Commit.Sha, out var badges)) return;
         var ci = row.ColorIndex;
 
         if (badges.Count > 1)
@@ -1430,7 +1567,8 @@ public sealed class CommitGraphView : Control
 
                 foreach (var local in group.Where(r => r.Kind is RefKind.LocalBranch or RefKind.DetachedHead))
                 {
-                    var match = remotes.FirstOrDefault(r => ShortRemoteName(r.Name) == local.Name);
+                    // On one row but not one commit (hidden update merges between them): a label each, as one is behind.
+                    var match = remotes.FirstOrDefault(r => ShortRemoteName(r.Name) == local.Name && r.TargetSha == local.TargetSha);
                     if (match is not null) remotes.Remove(match);
                     // Worktree icon: the branch is checked out in a worktree other than the one being viewed.
                     var inOtherWorktree = data.WorktreesByBranch.TryGetValue(local.Name, out var wt)

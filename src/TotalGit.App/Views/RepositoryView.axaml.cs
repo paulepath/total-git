@@ -54,6 +54,8 @@ public partial class RepositoryView : UserControl
         Graph.RangeDropped += target => _vm?.RebaseRangeCommand.Execute(target);
         Graph.ExpandFoldRequested += sha => _vm?.ExpandFoldCommand.Execute(sha);
         Graph.PersonFoldToggleRequested += email => _vm?.TogglePersonFoldCommand.Execute(email);
+        Graph.UpdatesToggleRequested += sha => _vm?.ToggleUpdatesCommand.Execute(sha);
+        Graph.SweepOpenRequested += last => _vm?.ToggleSweepCommand.Execute(last);
         Graph.ClearHighlightRequested += () => _vm?.ClearPullRequestHighlight();
         Graph.PullRequestCardFor = r => _vm?.Sidebar.CardForBranch(r);
 

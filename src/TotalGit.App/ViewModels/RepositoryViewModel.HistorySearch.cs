@@ -78,5 +78,5 @@ public sealed partial class RepositoryViewModel
     /// </summary>
     private bool IsShownInGraph(string sha, HashSet<string> rows) => Graph is { } graph && (rows.Contains(sha)
         || _personHidden.ContainsKey(sha)
-        || _shownAs.TryGetValue(sha, out var row) && graph.Folds.TryGetValue(row, out var fold) && fold.Shas.Contains(sha));
+        || _shownAs.TryGetValue(sha, out var row) && (graph.Folds.TryGetValue(row, out var fold) && fold.Shas.Contains(sha) || InSweep(sha, row)));
 }

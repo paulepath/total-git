@@ -33,11 +33,17 @@ public sealed record GraphData(
     /// <summary>Rows that stand for a folded run of commits, by the row's SHA.</summary>
     public IReadOnlyDictionary<string, CommitFold> Folds { get; init; } = new Dictionary<string, CommitFold>();
 
-    /// <summary>Commits folded away, mapped to the folded row that stands for them (where their labels go).</summary>
+    /// <summary>
+    /// Commits folded away, mapped to the folded row that stands for them, and hidden update merges, mapped to the
+    /// commit they sit on (where their labels go).
+    /// </summary>
     public IReadOnlyDictionary<string, string> ShownAs { get; init; } = new Dictionary<string, string>();
 
     /// <summary>Rows that stand for one person's folded branches, by the row's SHA.</summary>
     public IReadOnlyDictionary<string, PersonFoldInfo> PersonFolds { get; init; } = new Dictionary<string, PersonFoldInfo>();
+
+    /// <summary>Commits with update merges sitting on them that are hidden (or were, until opened), by the commit's SHA.</summary>
+    public IReadOnlyDictionary<string, UpdateGroupInfo> UpdateGroups { get; init; } = new Dictionary<string, UpdateGroupInfo>();
 
     /// <summary>The pull request picked in the sidebar: its commits stand out and a row shows where it would merge.</summary>
     public PullRequestHighlight? PullRequest { get; init; }
@@ -593,6 +599,7 @@ public partial class RepositoryViewModel : ObservableObject, IDisposable
             Folds = projected.Folds,
             ShownAs = projected.ShownAs,
             PersonFolds = _personFolds,
+            UpdateGroups = _updateGroups,
             PullRequest = _prHighlight,
             PullRequestsByBranch = _pullRequests.Where(p => !p.IsCrossRepository)
                 .GroupBy(p => p.HeadRef, StringComparer.Ordinal)
@@ -652,7 +659,7 @@ public partial class RepositoryViewModel : ObservableObject, IDisposable
         }
         NewBranch = null;
 
-        if (sha is null || CommitInfo.NewBranchOf(sha) is not null || CommitInfo.PersonFoldOf(sha) is not null)
+        if (sha is null || CommitInfo.NewBranchOf(sha) is not null || CommitInfo.PersonFoldOf(sha) is not null || CommitInfo.UpdateSweepOf(sha) is not null)
         {
             Details = null;
             Staging = null;
@@ -797,7 +804,8 @@ public partial class RepositoryViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// Selects a commit and scrolls to it, loading more history if it isn't loaded yet. A commit inside a folded run
-    /// unfolds it; one the filters hide selects the row that stands for it.
+    /// or a sweep of update merges unfolds it; one the filters hide (or a hidden update merge) selects the row that
+    /// stands for it.
     /// </summary>
     [RelayCommand]
     private async Task SelectShaAsync(string sha)
@@ -814,6 +822,8 @@ public partial class RepositoryViewModel : ObservableObject, IDisposable
         for (var i = 0; i < 25 && Graph is not null && !_commits.Any(c => c.Sha == sha) && _session?.HasMoreHistory == true; i++)
             await LoadMoreAsync();
 
+        sha = _hiddenUpdates.GetValueOrDefault(sha, sha);
+
         // In a folded person's branches: open their row so the commit shows.
         if (_personHidden.TryGetValue(sha, out var person))
         {
@@ -824,6 +834,7 @@ public partial class RepositoryViewModel : ObservableObject, IDisposable
         if (Graph is { } graph && !graph.Layout.Rows.Any(r => r.Commit.Sha == sha) && _shownAs.TryGetValue(sha, out var row))
         {
             if (graph.Folds.TryGetValue(row, out var fold) && fold.Shas.Contains(sha)) ExpandFold(row);
+            else if (InSweep(sha, row)) ToggleSweep(CommitInfo.UpdateSweepOf(row)!);
             else sha = row;
         }
 
@@ -836,7 +847,11 @@ public partial class RepositoryViewModel : ObservableObject, IDisposable
         ScrollToShaRequested?.Invoke(sha);
     }
 
-    private void SelectAndReveal(string sha) => _ = SelectShaAsync(sha);
+    private void SelectAndReveal(string sha)
+    {
+        OpenHiddenUpdate(sha);
+        _ = SelectShaAsync(sha);
+    }
 
     public void OnSidebarNodeActivated(SidebarNode node)
     {
@@ -1581,15 +1596,9 @@ public partial class RepositoryViewModel : ObservableObject, IDisposable
         }
 
         if (Graph?.PersonFolds.GetValueOrDefault(commit.Sha) is { } personFold) return PersonFoldRowActions(personFold);
+        if (commit.Sweep is { } sweep) return SweepRowActions(commit, sweep);
 
-        var actions = new List<MenuAction>();
-        // Including labels of commits folded into this row, and of new branches whose label is on their WIP row.
-        var refs = Graph?.Refs.Where(r => Graph.RowOf(r) == commit.Sha && r.Kind != RefKind.DetachedHead).ToList() ?? [];
-        foreach (var r in refs)
-        {
-            Graph!.WorktreesByBranch.TryGetValue(r.Kind == RefKind.LocalBranch ? r.Name : "", out var wt);
-            actions.Add(new MenuAction(r.Name, Children: ActionsFor(BranchTarget.From(r, wt))));
-        }
+        var actions = RefActions(commit.Sha);
         if (actions.Count > 0) actions.Add(MenuAction.Separator);
 
         if (commit.IsOtherWorktree) return [.. actions, .. ActionsForOtherWip(commit)];
@@ -1618,7 +1627,7 @@ public partial class RepositoryViewModel : ObservableObject, IDisposable
             actions.AddRange(PictureActions(new PersonRef(commit.AuthorName, commit.AuthorEmail)));
             actions.Add(PersonFoldAction(commit));
         }
-        if (FoldActions(commit).ToList() is { Count: > 0 } fold)
+        if (FoldActions(commit).Concat(UpdateMergeActions(commit)).ToList() is { Count: > 0 } fold)
         {
             actions.Add(MenuAction.Separator);
             actions.AddRange(fold);
@@ -1633,6 +1642,21 @@ public partial class RepositoryViewModel : ObservableObject, IDisposable
         {
             actions.Add(MenuAction.Separator);
             actions.AddRange(rewrite);
+        }
+        return actions;
+    }
+
+    /// <summary>
+    /// A submenu per label on a graph row, including those of commits folded into it, and of new branches whose label
+    /// is on their WIP row.
+    /// </summary>
+    private List<MenuAction> RefActions(string row)
+    {
+        var actions = new List<MenuAction>();
+        foreach (var r in Graph?.Refs.Where(r => Graph.RowOf(r) == row && r.Kind != RefKind.DetachedHead) ?? [])
+        {
+            Graph!.WorktreesByBranch.TryGetValue(r.Kind == RefKind.LocalBranch ? r.Name : "", out var wt);
+            actions.Add(new MenuAction(r.Name, Children: ActionsFor(BranchTarget.From(r, wt))));
         }
         return actions;
     }

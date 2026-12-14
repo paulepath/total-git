@@ -304,6 +304,11 @@
                 <Setter Property="Foreground" Value="{x:Static t:Palette.SelectedFillText}" />
                 <Setter Property="BorderBrush" Value="{x:Static t:Palette.AccentBorder}" />
               </Style>
+              <Style Selector="ComboBox.filter.on">
+                <Setter Property="Background" Value="{x:Static t:Palette.SelectedFill}" />
+                <Setter Property="Foreground" Value="{x:Static t:Palette.SelectedFillText}" />
+                <Setter Property="BorderBrush" Value="{x:Static t:Palette.AccentBorder}" />
+              </Style>
             </Border.Styles>
             <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
               <StackPanel Orientation="Horizontal" Spacing="4">
@@ -355,6 +360,17 @@
                   <TextBlock Text="Fold commit runs" VerticalAlignment="Center" />
                 </StackPanel>
               </ToggleButton>
+              <ComboBox Classes="filter" Classes.on="{Binding ChangesUpdateMerges}" ItemsSource="{Binding UpdateMergeOptions}"
+                        SelectedItem="{Binding UpdateMergeChoice}" FontSize="12" MinHeight="26" Padding="8,2"
+                        ToolTip.Tip="Merges that only bring a branch up to date with a main line (features, main…).&#x0a;Fold: merging it into several branches in a row is one row.&#x0a;Hide: they go, and each branch shows at its last real commit.&#x0a;A merge where someone fixed a conflict or changed something always shows.">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:UpdateMergeOption">
+                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <TextBlock Text="{Binding HiddenUpdatesText}" IsVisible="{Binding HiddenUpdatesText, Converter={x:Static ObjectConverters.IsNotNull}}"
+                         Foreground="{x:Static t:Palette.TextMuted}" FontSize="12" VerticalAlignment="Center" />
               <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" IsVisible="{Binding HasFilters}">
                 <TextBlock Text="{Binding FilterSummary}" Foreground="{x:Static t:Palette.TextMuted}" FontSize="12" VerticalAlignment="Center" />
                 <Button Content="Clear filters" Command="{Binding ClearFiltersCommand}" FontSize="12" Padding="8,2" MinHeight="24" />
