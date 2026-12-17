@@ -21,11 +21,18 @@ public partial class RepositoryView : UserControl
     public RepositoryView()
     {
         InitializeComponent();
+        DiffHeader.SizeChanged += (_, e) => DiffHeader.Classes.Set("compact", e.NewSize.Width < 860);
         SetUpSidebarFolding();
         Graph.AttachScrollBar(GraphScrollBar);
         DiffView.AttachScrollBar(DiffScrollBar);
         DiffView.AttachScrollMarks(DiffMarks);
         DiffView.AttachHorizontalScrollBar(DiffHScrollBar);
+        BlameView.AttachScrollBar(BlameScrollBar);
+        BlameView.AttachHorizontalScrollBar(BlameHScrollBar);
+        BlameView.RunContextRequested += run =>
+        {
+            if (_vm is not null) ShowMenu(BlameView, _vm.ActionsForBlameRun(run));
+        };
 
         // Pane widths are saved as soon as a splitter is let go, not only on closing: an update's restart doesn't
         // close the window first. After the next layout, when the columns have their new widths.
@@ -116,6 +123,11 @@ public partial class RepositoryView : UserControl
             if (_vm is null || (e.Source as Control)?.DataContext is not RecentRepositoryItem item) return;
             ShowMenu(RecentTiles, _vm.ActionsForRecent(item));
             e.Handled = true;
+        };
+        FileHistoryPane.GoToCommitRequested += item => _vm?.GoToHistoryCommitCommand.Execute(item);
+        FileHistoryPane.ItemContextRequested += (item, control) =>
+        {
+            if (_vm is not null) ShowMenu(control, _vm.ActionsForHistoryItem(item));
         };
         WorktreeChangesPane.OpenTabRequested += wt => _vm?.OpenWorktreeInTabCommand.Execute(wt);
         WorktreeChangesPane.OpenInCodeRequested += path => _vm?.OpenInVsCodeCommand.Execute(path);

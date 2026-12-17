@@ -130,6 +130,12 @@ public sealed class AppSettings
     /// <summary>A commit's (or another worktree's) changed files grouped by folder (otherwise a flat list).</summary>
     public bool ChangedFilesTree { get; set; } = true;
 
+    /// <summary>A file's history carries on past renames, under the file's old names.</summary>
+    public bool FileHistoryFollowRenames { get; set; } = true;
+
+    /// <summary>A file's history takes in the commits on every branch, not only the current one.</summary>
+    public bool FileHistoryAllBranches { get; set; }
+
     /// <summary>How branches are grouped and which icons they get, in order; null for the built-in rules.</summary>
     public List<TotalGit.Core.Git.BranchRule>? BranchRules { get; set; }
 

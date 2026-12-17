@@ -46,6 +46,8 @@ public static class MenuIcons
     public const string Collapse = "CollapseIcon";
     public const string Squash = "SquashIcon";
     public const string Person = "PersonIcon";
+    public const string History = "HistoryIcon";
+    public const string Blame = "BlameIcon";
 }
 
 /// <summary>A branch, tag or worktree that actions can target.</summary>

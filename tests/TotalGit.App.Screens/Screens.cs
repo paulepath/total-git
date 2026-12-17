@@ -69,6 +69,50 @@ internal static class Screens
             }
         }
 
+        // A file's history, opened from --commit (or HEAD): one change, two versions compared, every branch.
+        if (o.History is { } historyPath)
+        {
+            var from = Git(o.Repo, "rev-parse", o.Commit ?? "HEAD");
+            tab.SelectedSha = from;
+            await Settle(() => tab.Details is not null, 10);
+            tab.OpenFileHistory(historyPath, from);
+            await Settle(() => tab.FileHistory is { IsLoading: false } && tab.Diff is not null, 15);
+            await Settle(() => false, 1.5);
+            await Save(main, "history");
+            if (tab.FileHistory is { Items.Count: >= 3 } history)
+            {
+                history.Items[0].IsTicked = true;
+                history.Items[2].IsTicked = true;
+                await Settle(() => false, 1.5);
+                await Save(main, "history-compare");
+                history.AllBranches = true;
+                await Settle(() => history.Items.Any(i => i.IsOffBranch), 10);
+                await Settle(() => false, 1.5);
+                await Save(main, "history-all");
+                history.AllBranches = false;
+                await Settle(() => !history.Items.Any(i => i.IsOffBranch) && !history.IsLoading, 10);
+
+                // Blame of the newest version, then of the file just before the picked run's commit.
+                history.SelectedItem = history.Items[0];
+                await Settle(() => tab.Diff is not null, 10);
+                tab.ToggleBlameCommand.Execute(null);
+                await Settle(() => tab.Blame is { IsLoading: false, Result: not null }, 15);
+                await Settle(() => false, 1.5);
+                await Save(main, "blame");
+                if (tab.Blame is { Result: { } result } blame && result.Runs.FirstOrDefault(r => r.Commit.HasPrevious && r.Count > 1) is { } run)
+                {
+                    blame.SelectedRun = run;
+                    await Settle(() => false, 0.5);
+                    await Save(main, "blame-picked");
+                    tab.BlameStepBackCommand.Execute(null);
+                    await Settle(() => tab.Blame is { IsLoading: false, CanGoBack: true, Result: not null }, 15);
+                    await Settle(() => false, 1.5);
+                    await Save(main, "blame-back");
+                }
+            }
+            tab.CloseDiffCommand.Execute(null);
+        }
+
         // Uncommitted changes, when the repository has some.
         tab.SelectedSha = CommitInfo.WorkingTreeSha;
         await Settle(() => tab.Staging is not null, 5);

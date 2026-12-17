@@ -279,6 +279,8 @@ public partial class RepositoryViewModel : ObservableObject, IDisposable
             _settings.Save();
         }
         _ = ReloadDiffAsync();
+        // Ignoring whitespace passes a re-indented line on to the commit before.
+        if (Blame is { } blame) _ = blame.ReloadAsync();
     }
 
     partial void OnWholeFileDiffChanged(bool value)
@@ -303,8 +305,8 @@ public partial class RepositoryViewModel : ObservableObject, IDisposable
     public bool HasRepository => Graph is not null;
     public bool HasWorktreeName => WorktreeName is not null;
     public bool ShowEmptyState => Graph is null && !IsLoading && LoadError is null;
-    public bool ShowDetails => Details is not null && Range is null;
-    public bool ShowStaging => Staging is not null;
+    public bool ShowDetails => Details is not null && Range is null && FileHistory is null && Blame is null;
+    public bool ShowStaging => Staging is not null && FileHistory is null && Blame is null;
     public bool HasDiff => Diff is not null;
     public string? WorkingDirectory => _state?.WorkingDirectory;
 
@@ -634,6 +636,9 @@ public partial class RepositoryViewModel : ObservableObject, IDisposable
 
     partial void OnSelectedShaChanged(string? value)
     {
+        // Picking a commit in the graph leaves a file's history and blame.
+        Blame = null;
+        FileHistory = null;
         // Picking a commit outside the highlighted pull request puts the graph back to normal.
         if (value is not null && _prHighlight is not null && !IsInPullRequestHighlight(value)) ClearPullRequestHighlight();
         _ = LoadSelectionAsync(value);
@@ -746,6 +751,28 @@ public partial class RepositoryViewModel : ObservableObject, IDisposable
         string title;
         var whole = WholeFileDiff;
         var ignore = IgnoreWhitespace;
+        if (FileHistory is { } history)
+        {
+            MergeTool = null;
+            if (history.Comparison is { } compared)
+            {
+                var (older, newer) = compared;
+                load = () => session.GetRangeFileDiff(older.Sha, newer.Sha, newer.Entry.Path, whole, ignore);
+                title = $"{newer.Entry.Path}  ({older.ShortSha} → {newer.ShortSha})";
+            }
+            else if (history.SelectedItem is { } item)
+            {
+                load = () => session.GetCommitFileDiff(item.Sha, item.Entry.Path, whole, ignore);
+                title = item.Entry.IsRename ? $"{item.Entry.OldPath} → {item.Entry.Path}  ({item.ShortSha})" : $"{item.Entry.Path}  ({item.ShortSha})";
+            }
+            else
+            {
+                Diff = null;
+                return;
+            }
+            await ShowDiffAsync(request, load, title);
+            return;
+        }
         if (Staging is { SelectedFile: { Change.Kind: ChangeKind.Conflicted } conflicted } && SelectedSha == CommitInfo.WorkingTreeSha)
         {
             Diff = null;
@@ -779,14 +806,19 @@ public partial class RepositoryViewModel : ObservableObject, IDisposable
             return;
         }
 
+        await ShowDiffAsync(request, load, file.Change.OldPath is { } old ? $"{old} → {title}" : title);
+    }
+
+    private async Task ShowDiffAsync(int request, Func<FileDiff> load, string title)
+    {
         try
         {
             var diff = await Task.Run(load);
             if (request != _diffRequest) return;
-            DiffTitle = file.Change.OldPath is { } old ? $"{old} → {title}" : title;
+            DiffTitle = title;
             Diff = diff;
         }
-        catch (Exception ex) when (ex is LibGit2Sharp.LibGit2SharpException or IOException or GitCommandException)
+        catch (Exception ex) when (ex is LibGit2Sharp.LibGit2SharpException or IOException or GitCommandException or ArgumentException)
         {
             if (request == _diffRequest) Diff = null;
         }
@@ -795,6 +827,9 @@ public partial class RepositoryViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void CloseDiff()
     {
+        // First, so clearing the selections below doesn't load the history's diff again.
+        Blame = null;
+        FileHistory = null;
         MergeTool = null;
         if (Details is not null) Details.SelectedFile = null;
         if (Staging is not null) Staging.SelectedFile = null;

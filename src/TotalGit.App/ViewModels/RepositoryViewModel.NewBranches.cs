@@ -14,7 +14,7 @@ public sealed partial class RepositoryViewModel
     [NotifyPropertyChangedFor(nameof(ShowNewBranch))]
     public partial NewBranchCardViewModel? NewBranch { get; set; }
 
-    public bool ShowNewBranch => NewBranch is not null;
+    public bool ShowNewBranch => NewBranch is not null && FileHistory is null && Blame is null;
 
     /// <summary>
     /// <paramref name="rows"/> with a row for each new branch that has no WIP row to carry its label, inserted just

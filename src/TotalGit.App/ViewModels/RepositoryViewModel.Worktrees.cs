@@ -16,7 +16,7 @@ public sealed partial class RepositoryViewModel
     [NotifyPropertyChangedFor(nameof(ShowWorktreeChanges))]
     public partial WorktreeChangesViewModel? WorktreeChanges { get; set; }
 
-    public bool ShowWorktreeChanges => WorktreeChanges is not null;
+    public bool ShowWorktreeChanges => WorktreeChanges is not null && FileHistory is null && Blame is null;
 
     partial void OnWorktreeChangesChanged(WorktreeChangesViewModel? oldValue, WorktreeChangesViewModel? newValue)
     {

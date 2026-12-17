@@ -32,7 +32,7 @@ public partial class RepositoryViewModel
     [NotifyPropertyChangedFor(nameof(ShowRange), nameof(ShowDetails))]
     public partial CommitRangeViewModel? Range { get; private set; }
 
-    public bool ShowRange => Range is not null;
+    public bool ShowRange => Range is not null && FileHistory is null && Blame is null;
 
     partial void OnSelectedRangeChanged(IReadOnlyCollection<string>? value)
     {

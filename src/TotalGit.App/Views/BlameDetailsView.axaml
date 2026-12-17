@@ -1,0 +1,100 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:t="using:TotalGit.App.Services"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:TotalGit.App.ViewModels"
+             xmlns:views="using:TotalGit.App.Views"
+             x:Class="TotalGit.App.Views.BlameDetailsView"
+             x:DataType="vm:BlameViewModel">
+  <Grid RowDefinitions="Auto,*,Auto">
+    <Border Padding="14,10" BorderBrush="{x:Static t:Palette.Border}" BorderThickness="0,0,0,1">
+      <StackPanel Spacing="8">
+        <Button HorizontalAlignment="Left" Padding="8,3" ToolTip.Tip="Back to the file's changes"
+                Command="{Binding $parent[views:RepositoryView].((vm:RepositoryViewModel)DataContext).CloseBlameCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBlock Text="←" FontSize="12" VerticalAlignment="Center" />
+            <TextBlock Text="Back to the diff" FontSize="12" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <PathIcon Data="{StaticResource BlameIcon}" Width="14" Height="14" Foreground="{x:Static t:Palette.Accent}" VerticalAlignment="Center" />
+          <TextBlock Text="Blame" FontSize="14" FontWeight="SemiBold" Foreground="{x:Static t:Palette.TextPrimary}" VerticalAlignment="Center" />
+        </StackPanel>
+        <SelectableTextBlock FontFamily="Cascadia Mono, Consolas, monospace" FontSize="12" TextWrapping="Wrap">
+          <Run Text="{Binding Folder}" Foreground="{x:Static t:Palette.TextMuted}" />
+          <Run Text="{Binding FileName}" Foreground="{x:Static t:Palette.TextPrimary}" />
+        </SelectableTextBlock>
+        <TextBlock Text="{Binding Where}" FontSize="11" Foreground="{x:Static t:Palette.TextMuted}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Summary}" FontSize="11" Foreground="{x:Static t:Palette.TextMuted}" TextWrapping="Wrap"
+                   IsVisible="{Binding Summary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      </StackPanel>
+    </Border>
+
+    <!-- The picked run's commit -->
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="14,14" Spacing="10" DataContext="{Binding Selected}" x:DataType="vm:BlameCommitInfo"
+                  IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}">
+        <Grid ColumnDefinitions="Auto,*">
+          <Panel Width="36" Height="36" Margin="0,0,10,0" VerticalAlignment="Top">
+            <Border CornerRadius="18" Background="{Binding InitialsBrush}" IsVisible="{Binding !HasAvatar}">
+              <TextBlock Text="{Binding Initials}" FontSize="12" FontWeight="SemiBold" Foreground="White"
+                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <Border CornerRadius="18" ClipToBounds="True" Background="{x:Static t:Palette.NodeHole}" IsVisible="{Binding HasAvatar}">
+              <Image Source="{Binding Avatar}" Stretch="UniformToFill" />
+            </Border>
+          </Panel>
+          <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+            <TextBlock Text="{Binding Author}" FontSize="13" FontWeight="SemiBold" Foreground="{x:Static t:Palette.TextPrimary}" TextTrimming="CharacterEllipsis" />
+            <TextBlock Text="{Binding Email}" FontSize="11" Foreground="{x:Static t:Palette.TextMuted}" TextTrimming="CharacterEllipsis"
+                       IsVisible="{Binding Email, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <TextBlock Text="{Binding Date}" FontSize="11" Foreground="{x:Static t:Palette.TextMuted}" TextWrapping="Wrap" />
+          </StackPanel>
+        </Grid>
+        <SelectableTextBlock Text="{Binding Subject}" FontSize="13" FontWeight="SemiBold" Foreground="{x:Static t:Palette.TextHeading}" TextWrapping="Wrap" />
+        <WrapPanel Orientation="Horizontal">
+          <Border IsVisible="{Binding IsCommit}" Background="{x:Static t:Palette.Chip}" CornerRadius="3" Padding="6,1" Margin="0,0,8,0" VerticalAlignment="Center">
+            <SelectableTextBlock Text="{Binding ShortSha}" FontFamily="Cascadia Mono, Consolas, monospace" FontSize="11" Foreground="{x:Static t:Palette.TextSecondary}" />
+          </Border>
+          <TextBlock Text="{Binding LinesText}" FontSize="11" Foreground="{x:Static t:Palette.TextMuted}" VerticalAlignment="Center" TextWrapping="Wrap" />
+        </WrapPanel>
+        <StackPanel Spacing="6" Margin="0,4,0,0">
+          <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="10,5" IsVisible="{Binding IsCommit}"
+                  Command="{Binding $parent[views:RepositoryView].((vm:RepositoryViewModel)DataContext).GoToBlameCommitCommand}"
+                  CommandParameter="{Binding Run}" ToolTip.Tip="Select this commit in the graph">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <PathIcon Data="{StaticResource OpenIcon}" Width="12" Height="12" />
+              <TextBlock Text="Go to commit" FontSize="12" />
+            </StackPanel>
+          </Button>
+          <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="10,5" IsEnabled="{Binding CanStepBack}"
+                  Command="{Binding $parent[views:RepositoryView].((vm:RepositoryViewModel)DataContext).BlameStepBackCommand}"
+                  ToolTip.Tip="{Binding StepBackTip}" ToolTip.ShowOnDisabled="True">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <PathIcon Data="{StaticResource BlameIcon}" Width="12" Height="12" />
+              <TextBlock Text="Blame before this change" FontSize="12" />
+            </StackPanel>
+          </Button>
+          <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="10,5" IsVisible="{Binding IsCommit}"
+                  Command="{Binding $parent[views:RepositoryView].((vm:RepositoryViewModel)DataContext).ShowBlameRunHistoryCommand}"
+                  CommandParameter="{Binding Run}" ToolTip.Tip="Every commit that changed this file, with this one picked">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <PathIcon Data="{StaticResource HistoryIcon}" Width="12" Height="12" />
+              <TextBlock Text="Show file history" FontSize="12" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+    <Panel Grid.Row="1">
+      <TextBlock Text="Blaming…" IsVisible="{Binding IsLoading}" FontSize="12" Foreground="{x:Static t:Palette.TextMuted}"
+                 HorizontalAlignment="Center" VerticalAlignment="Center" />
+      <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" FontSize="12" Foreground="{x:Static t:Palette.Error}"
+                 HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Margin="20" />
+    </Panel>
+
+    <Border Grid.Row="2" Padding="14,8" BorderBrush="{x:Static t:Palette.Border}" BorderThickness="0,1,0,0">
+      <TextBlock FontSize="11" Foreground="{x:Static t:Palette.TextDim}" TextWrapping="Wrap"
+                 Text="Click a run of lines to see who last changed it. The brighter the bar beside it, the newer the change." />
+    </Border>
+  </Grid>
+</UserControl>

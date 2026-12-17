@@ -16,6 +16,11 @@ public sealed partial class RepositoryViewModel
         if (node.File is { } file)
         {
             actions.Add(OpenInVsCodeAction(file.Path));
+            if (file.Change.Kind != ChangeKind.Untracked)
+            {
+                actions.Add(FileHistoryAction(file.Path, null));
+                actions.Add(BlameAction(file.Path, null));
+            }
             actions.Add(MenuAction.Separator);
         }
         actions.Add(new MenuAction(node.IsFolder ? $"{node.ActionText} folder" : node.ActionText, staging.StageNodeCommand, node));
@@ -59,6 +64,8 @@ public sealed partial class RepositoryViewModel
         if (line is { } l && exists)
             actions.Add(new MenuAction($"Open in VS Code at line {l}", OpenFileInVsCodeCommand, new FileTarget(path, l, column, folder), Icon: MenuIcons.Code));
         actions.Add(OpenInVsCodeAction(path, folder));
+        if (FileHistory is null) actions.Add(new MenuAction("Show file history", ToggleFileHistoryCommand, Icon: MenuIcons.History));
+        if (Blame is null) actions.Add(new MenuAction(line is null ? "Blame" : $"Blame (at line {line})", BlameAtLineCommand, line, Icon: MenuIcons.Blame));
         actions.Add(MenuAction.Separator);
         actions.Add(new MenuAction("Copy path", CopyCommand, path, Icon: MenuIcons.Copy));
         if (line is { } n) actions.Add(new MenuAction("Copy line number", CopyCommand, n.ToString(System.Globalization.CultureInfo.InvariantCulture), Icon: MenuIcons.Copy));
@@ -68,11 +75,18 @@ public sealed partial class RepositoryViewModel
     /// <summary>Right-click on a file in a commit's (or another worktree's) file list.</summary>
     public IReadOnlyList<MenuAction> ActionsForFile(FileChangeItem file, string? folder = null)
     {
+        // No folder: a file in the selected commit. A folder: a file in another worktree's changes.
+        var history = folder is null ? FileHistoryAction(file.Path, Details?.Sha) : FileHistoryAction(file.Path, null, folder);
+        var blame = folder is not null ? BlameAction(file.Path, null, folder)
+            : file.Change.Kind == ChangeKind.Deleted ? BlameAction(file.Change.OldPath ?? file.Path, Details?.Sha + "^")
+            : BlameAction(file.Path, Details?.Sha);
         folder ??= _state?.WorkingDirectory;
         if (folder is null) return [];
         return
         [
             OpenInVsCodeAction(file.Path, folder),
+            history,
+            blame,
             MenuAction.Separator,
             new MenuAction("Copy path", CopyCommand, file.Path, Icon: MenuIcons.Copy),
             new MenuAction("Reveal folder", RevealCommand, Path.Combine(folder, file.Change.Directory ?? ""), Icon: MenuIcons.Folder),

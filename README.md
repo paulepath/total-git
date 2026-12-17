@@ -50,6 +50,12 @@
 **Everyday git**
 - **Diffs** inline or side by side, with the whole file when you want it, for commits and uncommitted changes.
 - **Ignore whitespace** in working, staged, commit and review diffs; the preference is remembered.
+- **File history**: the History button above a diff (or Show file history on a file's right-click menu) lists every
+  commit that changed the file, following renames, optionally from every branch. Pick one to see its change, or
+  tick two to compare those versions.
+- **Blame**: the Blame button above a diff (or Blame on a file's right-click menu) shows the file with who last
+  changed each run of lines, when and why, and a bar that's brighter for newer changes. Pick a run to see its
+  commit, go to it, or blame the file as it was just before that change to keep digging back.
 - **Staging and commit** with changed files in a collapsible folder tree (or a flat list) and a filter, plus
   fetch, pull and push.
 - **Amend the last commit**, with its message prefilled and a warning if it has already been pushed. Also works

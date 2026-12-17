@@ -1,0 +1,103 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:t="using:TotalGit.App.Services"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:TotalGit.App.ViewModels"
+             xmlns:views="using:TotalGit.App.Views"
+             x:Class="TotalGit.App.Views.FileHistoryView"
+             x:DataType="vm:FileHistoryViewModel">
+  <UserControl.Styles>
+    <Style Selector="ListBox#List ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="Auto,*,Auto">
+    <Border Padding="14,10" BorderBrush="{x:Static t:Palette.Border}" BorderThickness="0,0,0,1">
+      <StackPanel Spacing="8">
+        <Button HorizontalAlignment="Left" Padding="8,3" ToolTip.Tip="Back to where the history was opened from"
+                Command="{Binding $parent[views:RepositoryView].((vm:RepositoryViewModel)DataContext).CloseFileHistoryCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBlock Text="←" FontSize="12" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding BackText}" FontSize="12" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <PathIcon Data="{StaticResource HistoryIcon}" Width="14" Height="14" Foreground="{x:Static t:Palette.Accent}" VerticalAlignment="Center" />
+          <TextBlock Text="History" FontSize="14" FontWeight="SemiBold" Foreground="{x:Static t:Palette.TextPrimary}" VerticalAlignment="Center" />
+        </StackPanel>
+        <SelectableTextBlock FontFamily="Cascadia Mono, Consolas, monospace" FontSize="12" TextWrapping="Wrap">
+          <Run Text="{Binding Folder}" Foreground="{x:Static t:Palette.TextMuted}" />
+          <Run Text="{Binding FileName}" Foreground="{x:Static t:Palette.TextPrimary}" />
+        </SelectableTextBlock>
+        <TextBlock Text="{Binding Summary}" FontSize="11" Foreground="{x:Static t:Palette.TextMuted}" TextWrapping="Wrap"
+                   IsVisible="{Binding Summary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <WrapPanel Orientation="Horizontal">
+          <CheckBox IsChecked="{Binding FollowRenames}" Margin="0,0,16,0" MinHeight="24"
+                    ToolTip.Tip="Carry on past a rename, under the file's old name">
+            <TextBlock Text="Follow renames" FontSize="12" />
+          </CheckBox>
+          <CheckBox IsChecked="{Binding AllBranches}" MinHeight="24"
+                    ToolTip.Tip="Also show changes made on other branches that aren't on this one yet">
+            <TextBlock Text="Other branches too" FontSize="12" />
+          </CheckBox>
+        </WrapPanel>
+      </StackPanel>
+    </Border>
+
+    <Panel Grid.Row="1">
+      <ListBox x:Name="List" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedItem}" Background="Transparent"
+               ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:FileHistoryItem">
+            <StackPanel>
+              <Border IsVisible="{Binding IsRename}" Background="{x:Static t:Palette.InfoBanner}" Padding="12,4">
+                <TextBlock Text="{Binding RenameText}" FontSize="11" Foreground="{x:Static t:Palette.InfoText}" TextTrimming="CharacterEllipsis" />
+              </Border>
+              <Grid ColumnDefinitions="Auto,Auto,*,Auto" Margin="10,6,12,6" Background="Transparent" ToolTip.Tip="{Binding ToolTip}">
+                <CheckBox IsChecked="{Binding IsTicked}" VerticalAlignment="Center" MinWidth="0" MinHeight="0" Padding="0" Margin="0,0,6,0"
+                          ToolTip.Tip="Tick two versions to compare them" />
+                <Panel Grid.Column="1" Width="28" Height="28" Margin="0,0,10,0" VerticalAlignment="Center">
+                  <Border CornerRadius="14" Background="{Binding InitialsBrush}" IsVisible="{Binding Avatar, Converter={x:Static ObjectConverters.IsNull}}">
+                    <TextBlock Text="{Binding Initials}" FontSize="10" FontWeight="SemiBold" Foreground="White"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </Border>
+                  <Border CornerRadius="14" ClipToBounds="True" Background="{x:Static t:Palette.NodeHole}" IsVisible="{Binding Avatar, Converter={x:Static ObjectConverters.IsNotNull}}">
+                    <Image Source="{Binding Avatar}" Stretch="UniformToFill" />
+                  </Border>
+                </Panel>
+                <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Subject}" FontSize="12" FontWeight="Medium" Foreground="{x:Static t:Palette.TextPrimary}" TextTrimming="CharacterEllipsis" />
+                  <WrapPanel Orientation="Horizontal">
+                    <TextBlock Text="{Binding Meta}" FontSize="11" Foreground="{x:Static t:Palette.TextMuted}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <Border IsVisible="{Binding IsOffBranch}" BorderBrush="{x:Static t:Palette.Warning}" BorderThickness="1" CornerRadius="3" Padding="5,0"
+                            Margin="0,1,6,1" ToolTip.Tip="{Binding OffBranchTip}">
+                      <TextBlock Text="{Binding OffBranchText}" FontSize="11" Foreground="{x:Static t:Palette.WarningText}" TextTrimming="CharacterEllipsis" MaxWidth="220" />
+                    </Border>
+                    <TextBlock Text="merge" IsVisible="{Binding IsMerge}" FontSize="11" Foreground="{x:Static t:Palette.TextDim}" VerticalAlignment="Center"
+                               ToolTip.Tip="A merge that changed this file: its diff is against the branch merged into" />
+                  </WrapPanel>
+                </StackPanel>
+                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" Margin="8,0,0,0" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding AddedText}" FontSize="11" Foreground="{x:Static t:Palette.Success}" IsVisible="{Binding HasStats}" />
+                  <TextBlock Text="{Binding DeletedText}" FontSize="11" Foreground="{x:Static t:Palette.Error}" IsVisible="{Binding HasStats}" />
+                  <TextBlock Text="binary" FontSize="11" Foreground="{x:Static t:Palette.TextMuted}" IsVisible="{Binding IsBinary}" />
+                </StackPanel>
+              </Grid>
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <TextBlock Text="Loading history…" IsVisible="{Binding IsLoading}" FontSize="12" Foreground="{x:Static t:Palette.TextMuted}"
+                 HorizontalAlignment="Center" VerticalAlignment="Center" />
+      <TextBlock Text="No commits have changed this file yet." IsVisible="{Binding IsEmpty}" FontSize="12" Foreground="{x:Static t:Palette.TextMuted}"
+                 HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Margin="20" />
+      <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" FontSize="12" Foreground="{x:Static t:Palette.Error}"
+                 HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Margin="20" />
+    </Panel>
+
+    <Border Grid.Row="2" Padding="14,8" BorderBrush="{x:Static t:Palette.Border}" BorderThickness="0,1,0,0">
+      <TextBlock Text="{Binding Hint}" FontSize="11" Foreground="{x:Static t:Palette.TextDim}" TextWrapping="Wrap" />
+    </Border>
+  </Grid>
+</UserControl>
