@@ -110,6 +110,7 @@ public partial class MainWindow : Window, IDialogService
             _ = tab.RefreshOtherWorktreesAsync();
             _ = tab.RefreshPullRequestsAsync(TimeSpan.FromMinutes(1));
             _ = tab.RefreshWorkflowsAsync();
+            _ = tab.RefreshExtensionUpdatesAsync();
         };
         // In the background, running workflows are checked once a minute instead of every 15 seconds.
         Deactivated += (_, _) => RepositoryViewModel.AppIsActive = false;

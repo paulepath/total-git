@@ -293,6 +293,15 @@ internal static class Screens
             await Settle(() => false, 1);
         }
 
+        // Newer Total Git extensions waiting for VS Code and Visual Studio: the badge on each button's icon.
+        if (Wanted("extension-badge"))
+        {
+            tab.VsCodeExtensionUpdateReady = tab.VisualStudioExtensionUpdateReady = true;
+            await Settle(() => false, 0.5);
+            await Save(main, "extension-badge");
+            tab.VsCodeExtensionUpdateReady = tab.VisualStudioExtensionUpdateReady = false;
+        }
+
         // The notifications bell with news not yet looked at.
         if (Wanted("bell-dot") && shell.Notifier is { } notifier)
         {

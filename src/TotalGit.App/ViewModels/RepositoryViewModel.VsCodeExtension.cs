@@ -23,14 +23,7 @@ public sealed partial class RepositoryViewModel
     public void RefreshVsCodeExtension()
     {
         if (_installingExtension) return;
-        var bundled = VsCodeExtension.BundledVersion;
-        var installed = VsCodeExtension.InstalledVersion();
-        (VsCodeExtensionText, CanInstallVsCodeExtension) = installed switch
-        {
-            null => ("Install the Total Git extension for VS Code", true),
-            _ when installed < bundled => ($"Update the Total Git extension ({installed} → {bundled})", true),
-            _ => ($"Total Git extension {installed} is installed", false),
-        };
+        ShowVsCodeExtension(VsCodeExtension.InstalledVersion());
     }
 
     [RelayCommand(CanExecute = nameof(CanInstallVsCodeExtension))]

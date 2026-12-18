@@ -121,6 +121,10 @@ public partial class App : Application
             {
                 await VsCodeExtension.UpdateIfOlderAsync(settings.VsCodePath);
                 await VisualStudioExtension.UpdateIfOlderAsync();
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (shell.SelectedTab is { } tab) _ = tab.RefreshExtensionUpdatesAsync(force: true);
+                });
             }, TaskScheduler.Default);
         }
 

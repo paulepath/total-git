@@ -20,14 +20,7 @@ public sealed partial class RepositoryViewModel
     /// <summary>Reads what's installed in Visual Studio now (the menu is about to open).</summary>
     public void RefreshVisualStudioExtension()
     {
-        var bundled = VisualStudioExtension.BundledVersion;
-        var installed = VisualStudioExtension.InstalledVersion();
-        (VisualStudioExtensionText, CanInstallVisualStudioExtension) = installed switch
-        {
-            null => ("Install the Total Git extension for Visual Studio", true),
-            _ when installed < bundled => ($"Update the Total Git extension for Visual Studio ({installed} → {bundled})", true),
-            _ => ($"Total Git extension {installed} is installed in Visual Studio", false),
-        };
+        ShowVisualStudioExtension(VisualStudioExtension.InstalledVersion());
     }
 
     [RelayCommand(CanExecute = nameof(CanInstallVisualStudioExtension))]

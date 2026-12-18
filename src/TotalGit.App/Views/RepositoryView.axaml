@@ -146,9 +146,17 @@
               <TextBlock Classes="label" Text="Worktree" />
             </StackPanel>
           </Button>
-          <Button Classes="tool" Command="{Binding OpenInVsCodeCommand}" ToolTip.Tip="Open this worktree in VS Code">
+          <Button Classes="tool" Command="{Binding OpenInVsCodeCommand}" ToolTip.Tip="{Binding VsCodeButtonTip}">
             <StackPanel>
-              <PathIcon Data="{StaticResource CodeIcon}" Foreground="{x:Static t:Palette.VsCodeBlue}" />
+              <Panel HorizontalAlignment="Center">
+                <PathIcon Data="{StaticResource CodeIcon}" Foreground="{x:Static t:Palette.VsCodeBlue}" />
+                <!-- A newer Total Git extension is waiting in the arrow's menu. -->
+                <Border Width="16" Height="16" CornerRadius="8" Margin="0,-7,-10,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                        Background="{x:Static t:Palette.AccentStrong}" BorderBrush="{x:Static t:Palette.Toolbar}" BorderThickness="2"
+                        IsVisible="{Binding VsCodeExtensionUpdateReady}">
+                  <PathIcon Data="{StaticResource ArrowUpIcon}" Width="8" Height="8" Foreground="White" />
+                </Border>
+              </Panel>
               <TextBlock Classes="label" Text="VS Code" />
             </StackPanel>
           </Button>
@@ -167,9 +175,17 @@
               </MenuFlyout>
             </Button.Flyout>
           </Button>
-          <Button Classes="tool" Command="{Binding OpenInVisualStudioCommand}" ToolTip.Tip="Open this worktree's solution (.sln/.slnx) in Visual Studio">
+          <Button Classes="tool" Command="{Binding OpenInVisualStudioCommand}" ToolTip.Tip="{Binding VisualStudioButtonTip}">
             <StackPanel>
-              <PathIcon Data="{StaticResource VisualStudioIcon}" Foreground="{x:Static t:Palette.VisualStudioPurple}" />
+              <Panel HorizontalAlignment="Center">
+                <PathIcon Data="{StaticResource VisualStudioIcon}" Foreground="{x:Static t:Palette.VisualStudioPurple}" />
+                <!-- A newer Total Git extension is waiting in the arrow's menu. -->
+                <Border Width="16" Height="16" CornerRadius="8" Margin="0,-7,-10,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                        Background="{x:Static t:Palette.AccentStrong}" BorderBrush="{x:Static t:Palette.Toolbar}" BorderThickness="2"
+                        IsVisible="{Binding VisualStudioExtensionUpdateReady}">
+                  <PathIcon Data="{StaticResource ArrowUpIcon}" Width="8" Height="8" Foreground="White" />
+                </Border>
+              </Panel>
               <TextBlock Classes="label" Text="Visual Studio" />
             </StackPanel>
           </Button>

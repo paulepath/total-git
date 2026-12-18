@@ -75,6 +75,7 @@ public partial class ShellViewModel : ObservableObject
         {
             newValue.IsSelected = true;
             newValue.EnsureLoaded();
+            _ = newValue.RefreshExtensionUpdatesAsync();
         }
         SaveTabs();
     }
