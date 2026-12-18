@@ -240,8 +240,11 @@ public partial class ShellViewModel : ObservableObject
         updates.UpdateReady += version => Dispatcher.UIThread.Post(() =>
         {
             UpdateVersion = version;
-            SelectedTab?.ShowBanner(new Banner($"Total Git {version} is ready.", false,
-                [new MenuAction("Restart to update", RestartToUpdateCommand)]));
+            SelectedTab?.ShowBanner(updates.FailedVersion == version
+                ? new Banner($"Total Git {version} couldn't be installed: another program was using Total Git's folder, often "
+                             + "Visual Studio's extension installer still waiting for Visual Studio to close. Finish or close it, then try again.",
+                    true, [new MenuAction("Try again", RestartToUpdateCommand)])
+                : new Banner($"Total Git {version} is ready.", false, [new MenuAction("Restart to update", RestartToUpdateCommand)]));
         });
 
         // First check shortly after start-up, then every half hour. Checks ask GitHub's API without a token, which

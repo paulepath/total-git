@@ -13,6 +13,7 @@ internal static class Program
         VelopackApp.Build()
             .OnBeforeUninstallFastCallback(_ => Services.Toasts.Uninstall())
             .Run();
+        LeaveInstallFolder();
 
         // Clicks on Total Git's notifications; one may be what started it (with -ToastActivated).
         Services.Toasts.Start();
@@ -30,6 +31,28 @@ internal static class Program
         // Logs errors for error reports, and saves a crash for the next start to offer reporting.
         Services.ErrorReporter.Start();
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    }
+
+    /// <summary>
+    /// Started from the Start menu, Total Git's working folder is its own install folder, and every program it starts
+    /// (a browser, an extension installer) inherits it. While any of them runs, the update can't replace that folder,
+    /// so it fails and the old version comes back. Moves to the user's folder instead.
+    /// </summary>
+    private static void LeaveInstallFolder()
+    {
+        try
+        {
+            var app = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+            if (!string.Equals(Path.GetFileName(app), "current", StringComparison.OrdinalIgnoreCase)) return;
+            var root = Path.GetDirectoryName(app) + Path.DirectorySeparatorChar;
+            var here = Path.TrimEndingDirectorySeparator(Environment.CurrentDirectory) + Path.DirectorySeparatorChar;
+            if (here.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                Environment.CurrentDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            // Stay put: only the update is affected.
+        }
     }
 
     public static AppBuilder BuildAvaloniaApp() =>

@@ -64,6 +64,7 @@ public static class VsCodeLauncher
         psi.CreateNoWindow = true;
         psi.RedirectStandardOutput = true;
         psi.RedirectStandardError = true;
+        psi.WorkingDirectory = Path.GetTempPath();
 
         using var process = Process.Start(psi) ?? throw new FileNotFoundException($"Couldn't start {cli}.");
         var output = process.StandardOutput.ReadToEndAsync();

@@ -89,10 +89,13 @@ public partial class RepositoryViewModel
             .ToHashSet(StringComparer.Ordinal);
     }
 
-    private HashSet<string> MainLineCommits(RepositoryState state) => FirstParentLines(_commits, state.Refs
-        .Where(r => r.Kind is RefKind.LocalBranch or RefKind.RemoteBranch
-                    && (BranchCategory.IsMainLine(r.ShortName) || r.ShortName == state.DefaultBranch))
-        .Select(r => r.TargetSha));
+    private HashSet<string> MainLineCommits(RepositoryState state)
+    {
+        bool IsMainLine(string name) => BranchCategory.IsMainLine(name) || name == state.DefaultBranch;
+        return UpdateMerges.MainLine(_commits, state.Refs
+            .Where(r => r.Kind is RefKind.LocalBranch or RefKind.RemoteBranch && IsMainLine(r.ShortName))
+            .Select(r => r.TargetSha), IsMainLine);
+    }
 
     /// <summary>Asks git which of these merges changed something themselves, then draws the graph again.</summary>
     private async Task CheckMergesAsync(string worktree, IReadOnlyList<string> merges)

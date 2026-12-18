@@ -163,6 +163,8 @@ public class UpdateMergesTests
     [InlineData("Merge remote-tracking branch 'origin/features' into feature/TG-1-x", "features", "feature/TG-1-x")]
     [InlineData("Merge branch 'features' of https://example.com/a/b into TG-1-x", "features", "TG-1-x")]
     [InlineData("Merge branch 'main'", "main", null)]
+    [InlineData("Merge pull request #378 from acme/features", "features", null)]
+    [InlineData("Merge pull request #12 from acme/feature/TG-1-x", "feature/TG-1-x", null)]
     [InlineData("Bring it up to date", null, null)]
     public void Reads_the_branches_from_a_merges_message(string message, string? from, string? into)
     {
@@ -200,5 +202,38 @@ public class UpdateMergesTests
         var found = await MergeChanges.WithOwnChangesAsync(repo.Root, [clean, extra, conflict]);
 
         Assert.Equal(new[] { extra, conflict }.Order(), found.Order());
+    }
+
+    private static CommitInfo M(string sha, string message, params string[] parents) =>
+        new(sha, parents, "a", "a@example.com", DateTimeOffset.UnixEpoch, message);
+
+    /// <summary>
+    /// features (f1-f2) was released into main (r), then moved up to r and carried on (f3). Branch a had f2 merged in
+    /// before the release: f2 is no longer on features' first-parent line, only on r's other side.
+    /// </summary>
+    private static readonly IReadOnlyList<CommitInfo> Released =
+    [
+        C("f3", "r"), M("a+f2", "Merge branch 'features' into feature/a", "a1", "f2"),
+        M("r", "Merge pull request #9 from acme/features", "m1", "f2"), C("f2", "f1"), C("a1", "f1"), C("f1", "m1"), C("m1"),
+    ];
+
+    [Fact]
+    public void A_main_line_released_into_another_keeps_its_earlier_commits()
+    {
+        var line = UpdateMerges.MainLine(Released, ["f3", "r"], name => name is "main" or "features");
+
+        Assert.Equal(Set("f3", "r", "m1", "f2", "f1"), line);
+        Assert.Equal(["a+f2"], Shas(UpdateMerges.Find(Released, line)));
+    }
+
+    [Fact]
+    public void Only_merges_from_a_main_line_bring_their_other_side_in()
+    {
+        IReadOnlyList<CommitInfo> commits =
+        [
+            M("pr", "Merge pull request #5 from acme/feature/b", "m1", "b1"), C("b1", "m1"), C("m1"),
+        ];
+
+        Assert.Equal(Set("pr", "m1"), UpdateMerges.MainLine(commits, ["pr"], name => name is "main" or "features"));
     }
 }

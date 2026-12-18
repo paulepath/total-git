@@ -59,10 +59,24 @@ public static class VisualStudioExtension
     /// <summary>Opens Visual Studio's extension installer on the bundled extension; it asks to close Visual Studio if needed.</summary>
     public static void StartInstall(string installer)
     {
-        var psi = new ProcessStartInfo(installer) { UseShellExecute = false };
+        var vsix = CopyOutOfInstallFolder();
+        var psi = new ProcessStartInfo(installer) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(vsix) };
         if (RootSuffix.Length > 0) psi.ArgumentList.Add($"/rootSuffix:{RootSuffix}");
-        psi.ArgumentList.Add(BundledPath);
+        psi.ArgumentList.Add(vsix);
         Process.Start(psi)?.Dispose();
+    }
+
+    /// <summary>
+    /// A copy of the bundled extension in the temp folder, for Visual Studio's installer. It can wait a long time for
+    /// Visual Studio to close, and while it holds a file in Total Git's install folder Total Git can't be updated.
+    /// </summary>
+    private static string CopyOutOfInstallFolder()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "TotalGit");
+        Directory.CreateDirectory(folder);
+        var copy = Path.Combine(folder, $"TotalGit.VisualStudio-{BundledVersion}.vsix");
+        File.Copy(BundledPath, copy, overwrite: true);
+        return copy;
     }
 
     /// <summary>
@@ -75,10 +89,11 @@ public static class VisualStudioExtension
         {
             if (!IsBundled || InstalledVersion() is not { } installed || installed >= BundledVersion || VisualStudioRunning()) return;
             if (FindInstaller() is not { } installer) return;
-            var psi = new ProcessStartInfo(installer) { UseShellExecute = false, CreateNoWindow = true };
+            var vsix = CopyOutOfInstallFolder();
+            var psi = new ProcessStartInfo(installer) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(vsix) };
             psi.ArgumentList.Add("/quiet");
             if (RootSuffix.Length > 0) psi.ArgumentList.Add($"/rootSuffix:{RootSuffix}");
-            psi.ArgumentList.Add(BundledPath);
+            psi.ArgumentList.Add(vsix);
             using var process = Process.Start(psi);
             if (process is null) return;
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));

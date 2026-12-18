@@ -27,6 +27,44 @@ public sealed class UpdateService
 
     public bool HasPendingUpdate => _pending is not null;
 
+    private static string AttemptFile => Path.Combine(AppSettings.DataDirectory, "update-attempt.txt");
+
+    /// <summary>
+    /// The version a restart was meant to install and didn't (something was using Total Git's folder); null when the
+    /// last update went in, or none was tried. Read once, at start-up.
+    /// </summary>
+    public string? FailedVersion { get; } = ReadFailedAttempt();
+
+    private static string? ReadFailedAttempt()
+    {
+        try
+        {
+            if (!File.Exists(AttemptFile)) return null;
+            var tried = File.ReadAllText(AttemptFile).Trim();
+            File.Delete(AttemptFile);
+            var current = new UpdateManager(new GithubSource(RepositoryUrl, accessToken: null, prerelease: false)).CurrentVersion;
+            // It was newer than what ran then: still running something else means it didn't go in.
+            return current is not null && tried.Length > 0 && current.ToString() != tried ? tried : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static void RecordAttempt(VelopackAsset pending)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppSettings.DataDirectory);
+            File.WriteAllText(AttemptFile, pending.Version.ToString());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Trace.WriteLine($"Couldn't note the update attempt: {ex.Message}");
+        }
+    }
+
     public async Task CheckAndDownloadAsync()
     {
         if (!IsInstalled || _pending is not null) return;
@@ -52,12 +90,16 @@ public sealed class UpdateService
 
     public void RestartToUpdate()
     {
-        if (_pending is not null) _manager.ApplyUpdatesAndRestart(_pending);
+        if (_pending is null) return;
+        RecordAttempt(_pending);
+        _manager.ApplyUpdatesAndRestart(_pending);
     }
 
     /// <summary>Applies a downloaded update after the app exits (without restarting it).</summary>
     public void ApplyOnExit()
     {
-        if (_pending is not null) _manager.WaitExitThenApplyUpdates(_pending, silent: true, restart: false);
+        if (_pending is null) return;
+        RecordAttempt(_pending);
+        _manager.WaitExitThenApplyUpdates(_pending, silent: true, restart: false);
     }
 }

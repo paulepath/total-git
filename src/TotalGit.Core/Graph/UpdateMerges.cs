@@ -106,9 +106,41 @@ public static partial class UpdateMerges
             && (sweep.Count == 0 || (c.ParentShas[1] == sweep[0].ParentShas[1] && !sweep.Any(s => s.ParentShas.Contains(c.Sha))));
     }
 
-    /// <summary>The branch a merge's message says it merged ("features", without the remote's name), if it says.</summary>
+    /// <summary>
+    /// The main lines' commits: each tip's first-parent line, and the first-parent line of whatever one of them merged
+    /// in from a main line. A release merges features into main and features is then moved up to that merge, so from
+    /// there on features' first-parent line is main's, and its own earlier commits are on the merge's other side.
+    /// </summary>
+    /// <param name="commits">The loaded history.</param>
+    /// <param name="tips">The main-line branches' commits.</param>
+    /// <param name="isMainLine">Whether a branch name (from a merge's message) is a main line.</param>
+    public static HashSet<string> MainLine(IReadOnlyList<CommitInfo> commits, IEnumerable<string> tips, Func<string, bool> isMainLine)
+    {
+        var bySha = new Dictionary<string, CommitInfo>(commits.Count, StringComparer.Ordinal);
+        foreach (var c in commits) bySha.TryAdd(c.Sha, c);
+        var line = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Queue<string>(tips);
+        while (pending.TryDequeue(out var tip))
+        {
+            // Stop where a line was already walked: the rest is shared.
+            for (var at = tip; bySha.TryGetValue(at, out var commit) && line.Add(at);)
+            {
+                if (commit.ParentShas.Count == 0) break;
+                if (commit.ParentShas.Count == 2 && SourceBranch(commit.MessageShort) is { } from && isMainLine(from))
+                    pending.Enqueue(commit.ParentShas[1]);
+                at = commit.ParentShas[0];
+            }
+        }
+        return line;
+    }
+
+    /// <summary>
+    /// The branch a merge's message says it merged ("features", without the remote's or the pull request's owner),
+    /// if it says.
+    /// </summary>
     public static string? SourceBranch(string message)
     {
+        if (PullRequestMessage().Match(message) is { Success: true } pr) return pr.Groups["from"].Value;
         if (MergeMessage().Match(message) is not { Success: true } m) return null;
         var name = m.Groups["from"].Value;
         return name.StartsWith("origin/", StringComparison.Ordinal) ? name["origin/".Length..] : name;
@@ -120,4 +152,8 @@ public static partial class UpdateMerges
 
     [GeneratedRegex(@"^Merge (?:remote-tracking )?branch '(?<from>[^']+)'(?: of \S+)?(?: into (?<into>\S+))?")]
     private static partial Regex MergeMessage();
+
+    /// <summary>GitHub's message for a merged pull request: "Merge pull request #12 from owner/branch".</summary>
+    [GeneratedRegex(@"^Merge pull request #\d+ from [^/\s]+/(?<from>\S+)")]
+    private static partial Regex PullRequestMessage();
 }
