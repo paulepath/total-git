@@ -102,4 +102,67 @@ public class GraphLayoutTests
         Assert.Contains(r.Rows[3].Segments, s => s is { From: RowAnchor.Top, To: RowAnchor.Middle, Trunk: true });
         Assert.Contains(r.Rows[3].Segments, s => s is { From: RowAnchor.Top, To: RowAnchor.Middle, Trunk: false });
     }
+
+    /// <summary>Features' line (f2, f1), which carries on from main (m).</summary>
+    private static readonly HashSet<string> Features = ["f2", "f1", "m", "r"];
+
+    [Fact]
+    public void A_merge_of_a_commit_on_another_line_runs_beside_the_merges_lane()
+    {
+        // main (m) was merged into bugs (b2).
+        var r = GraphLayout.Compute([C("b2", "b1", "m"), C("f2", "f1"), C("f1", "m"), C("m", "r"), C("b1", "r"), C("r")], Features);
+
+        Assert.Equal([0, 1, 1, 1, 0, 1], Lanes(r));
+        Assert.Equal(2, r.LaneCount);
+        var main = r.Rows[3].ColorIndex;
+        Assert.Equal([
+            new GraphGapLink(0, true, 1, GapLinkPart.Start, main),
+            new GraphGapLink(0, true, 1, GapLinkPart.Pass, main),
+            new GraphGapLink(0, true, 1, GapLinkPart.Pass, main),
+            new GraphGapLink(0, true, 1, GapLinkPart.End, main),
+        ], r.Rows.SelectMany(row => row.GapLinks));
+        // The merge has no other line but the one to its first parent.
+        Assert.Single(r.Rows[0].Segments, s => s.From == RowAnchor.Middle);
+    }
+
+    [Fact]
+    public void A_merge_right_of_the_other_line_uses_the_gap_on_its_left()
+    {
+        var r = GraphLayout.Compute([C("f2", "f1"), C("b2", "b1", "m"), C("f1", "m"), C("m", "r"), C("b1", "r"), C("r")]);
+
+        Assert.Equal([0, 1, 0, 0, 1, 0], Lanes(r));
+        Assert.Equal([GapLinkPart.Start, GapLinkPart.Pass, GapLinkPart.End], r.Rows.SelectMany(row => row.GapLinks).Select(l => l.Part));
+        Assert.All(r.Rows.SelectMany(row => row.GapLinks), l => Assert.True(l is { Lane: 1, Right: false, ToLane: 0 }));
+    }
+
+    [Fact]
+    public void A_merge_keeps_its_lane_when_the_gap_is_taken_or_its_commits_follow()
+    {
+        // Both of bugs' merges (b3, b2) bring in a commit on f3's line, and the first line is still going at the second merge.
+        var r = GraphLayout.Compute([
+            C("f3", "f2"), C("b3", "b2", "f0"), C("b2", "b1", "f1"), C("f2", "f1"), C("f1", "f0"), C("f0", "r"), C("b1", "r"), C("r"),
+        ]);
+
+        Assert.Equal(["b3", "b2", "f2", "f1", "f0"], r.Rows.Where(row => row.GapLinks.Count > 0).Select(row => row.Commit.Sha));
+        Assert.All(r.Rows, row => Assert.InRange(row.GapLinks.Count, 0, 1));
+        // The second merge's line comes into f1 from a lane of its own.
+        Assert.Equal("f1", Assert.Single(r.Rows, row => row.Segments.Any(s => s.MergeLink)).Commit.Sha);
+
+        // An ordinary merged branch has commits on its line, so it's not one of these.
+        var merged = GraphLayout.Compute([C("m", "b", "f"), C("f", "a"), C("b", "a"), C("a")]);
+        Assert.All(merged.Rows, row => Assert.Empty(row.GapLinks));
+    }
+
+    [Fact]
+    public void A_merge_whose_other_parent_is_not_loaded_keeps_its_lane_until_it_is()
+    {
+        var builder = new GraphLayoutBuilder(Features);
+        builder.Append([C("b2", "b1", "m"), C("f2", "f1")]);
+        var first = builder.ToResult();
+        Assert.All(first.Rows, row => Assert.Empty(row.GapLinks));
+        Assert.Equal(2, first.Rows[0].Segments.Count(s => s.From == RowAnchor.Middle));
+
+        builder.Append([C("f1", "m"), C("m", "r"), C("b1", "r"), C("r")]);
+        Assert.Equal(4, builder.ToResult().Rows.Count(row => row.GapLinks.Count > 0));
+    }
 }

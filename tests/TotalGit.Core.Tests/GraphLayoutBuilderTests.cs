@@ -41,6 +41,7 @@ public class GraphLayoutBuilderTests
             Assert.Equal(expected.Rows[i].Lane, actual.Rows[i].Lane);
             Assert.Equal(expected.Rows[i].ColorIndex, actual.Rows[i].ColorIndex);
             Assert.Equal(expected.Rows[i].Segments, actual.Rows[i].Segments);
+            Assert.Equal(expected.Rows[i].GapLinks, actual.Rows[i].GapLinks);
         }
     }
 

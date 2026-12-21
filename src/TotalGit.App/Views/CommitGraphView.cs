@@ -44,6 +44,9 @@ public sealed class CommitGraphView : Control
     private const double MinColumnWidth = 50;
     private const double CornerRadius = 8;
 
+    /// <summary>How far above the row's middle a merge's line comes in when a line leaves the node on the same side.</summary>
+    private const double SharedSideOffset = 4;
+
     private static readonly IBrush BackgroundBrush = Palette.Surface;
     private static readonly IBrush HeaderBrush = Palette.Panel;
     private static readonly IBrush HeaderTextBrush = Palette.TextHeader;
@@ -1121,7 +1124,7 @@ public sealed class CommitGraphView : Control
             var x1 = LaneX(s.FromLane);
             var x2 = LaneX(s.ToLane);
             var y1 = AnchorY(top, height, s.From);
-            var y2 = AnchorY(top, height, s.To);
+            var y2 = s.MergeLink ? ArrivalY(i, s.ToLane, fromRight: s.FromLane > s.ToLane) : AnchorY(top, height, s.To);
 
             if (s.FromLane == s.ToLane)
             {
@@ -1153,6 +1156,59 @@ public sealed class CommitGraphView : Control
             }
             ctx.DrawGeometry(null, pen, geometry);
         }
+        foreach (var link in Rows[i].GapLinks) DrawGapLink(ctx, i, link);
+    }
+
+    /// <summary>A row's part of a merge's line that runs between two lanes, beside the merge's own.</summary>
+    private void DrawGapLink(DrawingContext ctx, int i, GraphGapLink link)
+    {
+        var top = RowTop(i);
+        var bottom = top + RowSpan(i);
+        var pen = _lanePens[link.ColorIndex];
+        var side = link.Right ? 1 : -1;
+        var nodeX = LaneX(link.Lane);
+        var x = nodeX + side * LaneWidth / 2;
+        if (link.Part == GapLinkPart.Pass)
+        {
+            ctx.DrawLine(pen, new Point(x, top), new Point(x, bottom));
+            return;
+        }
+
+        var geometry = new StreamGeometry();
+        using (var g = geometry.Open())
+        {
+            if (link.Part == GapLinkPart.Start)
+            {
+                var y = AnchorY(top, bottom - top, RowAnchor.Middle);
+                g.BeginFigure(new Point(nodeX, y), false);
+                g.LineTo(new Point(x - side * CornerRadius, y));
+                g.QuadraticBezierTo(new Point(x, y), new Point(x, y + CornerRadius));
+                g.LineTo(new Point(x, bottom));
+            }
+            else
+            {
+                var toX = LaneX(link.ToLane);
+                var y = ArrivalY(i, link.ToLane, fromRight: x > toX);
+                g.BeginFigure(new Point(x, top), false);
+                g.LineTo(new Point(x, y - CornerRadius));
+                g.QuadraticBezierTo(new Point(x, y), new Point(x + Math.Sign(toX - x) * CornerRadius, y));
+                g.LineTo(new Point(toX, y));
+            }
+            g.EndFigure(false);
+        }
+        ctx.DrawGeometry(null, pen, geometry);
+    }
+
+    /// <summary>
+    /// Where a merge's line meets the node it comes from: the row's middle, or a little above when one of the node's own
+    /// lines leaves on that side, which would cover it.
+    /// </summary>
+    private double ArrivalY(int i, int lane, bool fromRight)
+    {
+        var middle = RowTop(i) + RowHeight / 2;
+        return Rows[i].Segments.Any(s => s.From == RowAnchor.Middle && s.ToLane != lane && s.ToLane > lane == fromRight)
+            ? middle - SharedSideOffset
+            : middle;
     }
 
     /// <summary>The node sits on a row's first line; lines leaving the row go on down through any extra lines.</summary>
