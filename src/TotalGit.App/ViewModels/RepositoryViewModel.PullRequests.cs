@@ -590,7 +590,8 @@ public partial class RepositoryViewModel
         }
     }
 
-    private IReadOnlyList<MenuAction> ActionsForPullRequest(PullRequestSummary pr) =>
+    /// <summary>A pull request's menu (its sidebar row, the number on its branch's label in the graph).</summary>
+    public IReadOnlyList<MenuAction> ActionsForPullRequest(PullRequestSummary pr) =>
     [
         new MenuAction("Open pull request", OpenPullRequestCommand, pr, Icon: MenuIcons.Open),
         new MenuAction(pr.IsDraft ? "Merge… (a draft can't be merged)" : PullRequestTriage.IsReadyToMerge(pr) ? "Merge… (ready)" : "Merge…",

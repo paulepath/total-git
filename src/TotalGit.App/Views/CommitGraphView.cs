@@ -261,6 +261,12 @@ public sealed class CommitGraphView : Control
     /// <summary>Raised on right-click on one ref in a fanned-out list of a commit's refs.</summary>
     public event Action<RefInfo>? RefContextRequested;
 
+    /// <summary>Raised on double-click on a label's pull request number: open its review.</summary>
+    public event Action<PullRequestSummary>? PullRequestActivated;
+
+    /// <summary>Raised on right-click on a label's pull request number.</summary>
+    public event Action<PullRequestSummary>? PullRequestContextRequested;
+
     /// <summary>Raised on double-click on one ref in a fanned-out list (check it out, as in the sidebar).</summary>
     public event Action<RefInfo>? RefActivated;
 
@@ -513,7 +519,9 @@ public sealed class CommitGraphView : Control
             InvalidateVisual();
             return;
         }
-        Cursor = SplitterAt(p) != Splitter.None ? new Cursor(StandardCursorType.SizeWestEast) : Cursor.Default;
+        Cursor = SplitterAt(p) != Splitter.None ? new Cursor(StandardCursorType.SizeWestEast)
+            : PullRequestChipAt(p) is not null ? new Cursor(StandardCursorType.Hand)
+            : Cursor.Default;
         UpdateHover(p);
     }
 
@@ -625,6 +633,21 @@ public sealed class CommitGraphView : Control
                 SelectedRange = null;
                 SelectedSha = Rows[_prHeadRow].Commit.Sha;
             }
+            e.Handled = true;
+            return;
+        }
+
+        // A label's pull request number belongs to the pull request (a single click still selects the commit).
+        if (PullRequestChipAt(point.Position) is { } chip
+            && (point.Properties.IsRightButtonPressed || (e.ClickCount == 2 && point.Properties.IsLeftButtonPressed)))
+        {
+            if (point.Properties.IsRightButtonPressed)
+            {
+                SelectedRange = null;
+                SelectedSha = Rows[RowAt(point.Position.Y)].Commit.Sha;
+                PullRequestContextRequested?.Invoke(chip.Pr);
+            }
+            else PullRequestActivated?.Invoke(chip.Pr);
             e.Handled = true;
             return;
         }
@@ -803,6 +826,28 @@ public sealed class CommitGraphView : Control
             || !_badgesBySha.TryGetValue(Rows[row].Commit.Sha, out var badges) || badges.Count != 1)
             return null;
         return p.X <= PillLeft + LayoutPill(badges[0], PillMaxWidth).Width ? badges[0].Ref : null;
+    }
+
+    /// <summary>The pull request whose number chip (at the end of a branch label) is under <paramref name="p"/>.</summary>
+    private (PullRequestSummary Pr, Rect Box)? PullRequestChipAt(Point p)
+    {
+        var row = RowAt(p.Y);
+        if (row < 0 || p.X < PillLeft || p.X > RefColumnWidth || !_badgesBySha.TryGetValue(Rows[row].Commit.Sha, out var badges))
+            return null;
+        var k = (int)((p.Y - RowTop(row)) / RowHeight);
+        if (k < 0 || k >= badges.Count || badges[k].PullRequest is not { } pr) return null;
+        var layout = LayoutPill(badges[k], PillMaxWidth);
+        if (layout.Chip is not { } chip) return null;
+        var box = ChipBox(layout, chip, PillLeft, RowTop(row) + RowHeight / 2 + k * RowHeight);
+        // A little slack round the small chip.
+        return box.Inflate(new Thickness(3, 4)).Contains(p) ? (pr, box) : null;
+    }
+
+    /// <summary>Where a pill's pull request chip goes: last thing in the pill, before its rounded end.</summary>
+    private static Rect ChipBox(PillLayout layout, FormattedText chip, double left, double cy)
+    {
+        var width = chip.Width + ChipPadding * 2;
+        return new Rect(left + layout.Width - 6 - width, cy - 7, width, 14);
     }
 
     private void UpdateHover(Point p)
@@ -1557,9 +1602,9 @@ public sealed class CommitGraphView : Control
 
         if (layout.Chip is { } chip)
         {
-            var rect = new Rect(x, cy - 7, chip.Width + ChipPadding * 2, 14);
+            var rect = ChipBox(layout, chip, left, cy);
             ctx.DrawRectangle(badge.PullRequestFill, badge.PullRequestBrush is { } b ? new Pen(b, 1.2) : null, new RoundedRect(rect, 7));
-            ctx.DrawText(chip, new Point(x + ChipPadding, cy - chip.Height / 2));
+            ctx.DrawText(chip, new Point(rect.X + ChipPadding, cy - chip.Height / 2));
         }
     }
 

@@ -57,6 +57,11 @@ public partial class RepositoryView : UserControl
             if (_vm is not null) ShowMenu(Graph, _vm.ActionsForRef(r));
         };
         Graph.RefActivated += r => _vm?.ActivateRef(r);
+        Graph.PullRequestActivated += pr => _vm?.OpenPullRequestCommand.Execute(pr);
+        Graph.PullRequestContextRequested += pr =>
+        {
+            if (_vm is not null) ShowMenu(Graph, _vm.ActionsForPullRequest(pr));
+        };
         Graph.RangeSelectRequested += (anchor, other) => _vm?.SelectRange(anchor, other);
         Graph.RangeDropped += target => _vm?.RebaseRangeCommand.Execute(target);
         Graph.ExpandFoldRequested += sha => _vm?.ExpandFoldCommand.Execute(sha);
