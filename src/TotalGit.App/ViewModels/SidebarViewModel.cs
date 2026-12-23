@@ -134,6 +134,15 @@ public partial class SidebarNode : ObservableObject
     public IBrush? RailBrush { get; init; }
     public bool HasRail => RailBrush is not null;
 
+    /// <summary>The icon of the branch a pull request goes into ("bugs"), from the branch rules; null when it has none.</summary>
+    public Bitmap? TargetIcon { get; init; }
+
+    /// <summary>"Into bugs": the branch a pull request goes into.</summary>
+    public string? TargetTip { get; init; }
+
+    /// <summary>Keeps the icon's place on every pull request row once any of them has one, so the rows line up.</summary>
+    public bool ShowTargetSlot { get; init; }
+
     /// <summary>"#45" on a pull request row.</summary>
     public string? NumberText { get; init; }
 
@@ -754,6 +763,9 @@ public partial class SidebarViewModel : ObservableObject
             prSection.Children.Add(new SidebarNode(SidebarNodeKind.Message, message) { IsDimmed = true, ToolTip = message });
         // Tickets: from the title, else from the branch name when it uses a project seen in the titles ("E4").
         var titled = prs.ToDictionary(p => p.Number, p => PullRequestTriage.Ticket(p.Title));
+        var targetIcons = prs.Select(p => p.BaseRef).Distinct(StringComparer.Ordinal)
+            .ToDictionary(b => b, b => BranchIcons.ForBranch(b) ?? BranchIcons.ForFolder(b), StringComparer.Ordinal);
+        var anyTargetIcon = targetIcons.Values.Any(i => i is not null);
         foreach (var group in prs.GroupBy(PullRequestTriage.Group).OrderBy(g => g.Key))
         {
             var key = "PULL REQUESTS/" + group.Key;
@@ -785,11 +797,14 @@ public partial class SidebarViewModel : ObservableObject
                     NumberText = $"#{p.Number}",
                     Ticket = ticket,
                     RailBrush = PrRailColors.For(PullRequestTriage.Rail(p)),
+                    TargetIcon = targetIcons[p.BaseRef],
+                    TargetTip = $"Into {p.BaseRef}",
+                    ShowTargetSlot = anyTargetIcon,
                     IsReadyToMerge = PullRequestTriage.IsReadyToMerge(p),
                     ApprovedTip = ApprovedTip(p),
                     Card = new PrCardViewModel(p, author, reviewers, ticket),
                     ActiveRunsTip = p.IsCrossRepository ? null : running.GetValueOrDefault(p.HeadRef),
-                    ToolTip = $"#{p.Number} {p.Title}" + (PullRequestTriage.IsReadyToMerge(p) ? "\nReady to merge" : ""),
+                    ToolTip = $"#{p.Number} {p.Title}\nInto {p.BaseRef}" + (PullRequestTriage.IsReadyToMerge(p) ? "\nReady to merge" : ""),
                 });
             }
             prSection.Children.Add(heading);
