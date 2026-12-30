@@ -217,6 +217,10 @@
           <CheckBox Content="Show only rejected files" IsChecked="{Binding OnlyRejected}" FontSize="12" IsVisible="{Binding HasRejected}" />
           <CheckBox Content="{Binding HideTestsText}" IsChecked="{Binding HideTests}" FontSize="12" IsVisible="{Binding HasTests}"
                     ToolTip.Tip="Leave test files out of the list and out of Next, to review them later" />
+          <CheckBox Content="{Binding IgnoreMarkdownText}" IsChecked="{Binding IgnoreMarkdown}" FontSize="12" IsVisible="{Binding HasMarkdown}"
+                    ToolTip.Tip="Leave Markdown files (.md) out of the list and out of Next" />
+          <CheckBox Content="{Binding IgnoreCommentsText}" IsChecked="{Binding IgnoreCommentChanges}" FontSize="12"
+                    ToolTip.Tip="Leave out files whose only changes are to comments and blank lines. With Since my mark on, it looks only at the changes since each file's mark" />
         </StackPanel>
         <TreeView x:Name="FileList" ItemsSource="{Binding FileNodes}" SelectedItem="{Binding SelectedNode}" Background="Transparent"
                   ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -462,13 +466,15 @@
                   <Border Grid.Column="1" Background="{x:Static t:Palette.PurpleFill}" CornerRadius="3" Padding="6,1" Margin="10,0,0,0" IsVisible="{Binding HasFileNote}"
                           HorizontalAlignment="Left" ToolTip.Tip="{Binding FileNote}">
                     <DockPanel>
-                      <Border DockPanel.Dock="Left" Width="3" Margin="0,0,6,0" Background="{x:Static t:Palette.Purple}"
-                              IsVisible="{Binding SinceReview, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                      <Border DockPanel.Dock="Left" Width="3" Margin="0,0,6,0" Background="{x:Static t:Palette.Success}"
+                              IsVisible="{Binding FileNoteIsNew}" />
                       <TextBlock Text="{Binding FileNote}" FontSize="11.5" Foreground="{x:Static t:Palette.PurpleText}" TextTrimming="CharacterEllipsis" />
                     </DockPanel>
                   </Border>
                 </Grid>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                  <ToggleButton Classes="small" IsChecked="{Binding OnlySinceMark}" Content="Since my mark" IsVisible="{Binding CanShowSinceMark}"
+                                ToolTip.Tip="Show only what changed since you approved or rejected each file. Files you haven't marked show all their changes" />
                   <ToggleButton Classes="small" IsChecked="{Binding IgnoreWhitespace}" Content="Ignore whitespace" ToolTip.Tip="Hide whitespace-only changes (git diff -w)" />
                   <ToggleButton Classes="small" IsChecked="{Binding WholeFileDiff}" ToolTip.Tip="Show the whole file with the changes marked">
                     <TextBlock Text="Whole file" />

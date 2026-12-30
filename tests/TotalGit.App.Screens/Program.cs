@@ -64,7 +64,7 @@ internal static class Program
     }
 }
 
-internal sealed record Options(string Repo, string Out, ThemeVariant Theme, int? Pr, string? Only, int Width, int Height, string? Commit, string? Conflict, int? Sidebar, string? Review, string? History)
+internal sealed record Options(string Repo, string Out, ThemeVariant Theme, int? Pr, string? Only, int Width, int Height, string? Commit, string? Conflict, int? Sidebar, string? Review, string? History, string? ReviewSince)
 {
     public static Options Parse(string[] args)
     {
@@ -82,7 +82,8 @@ internal sealed record Options(string Repo, string Out, ThemeVariant Theme, int?
             Arg("--conflict", "") is { Length: > 0 } f ? Path.GetFullPath(f) : null,
             Arg("--sidebar", "") is { Length: > 0 } s ? int.Parse(s) : null,
             Arg("--review", "") is { Length: > 0 } r ? r : null,
-            Arg("--history", "") is { Length: > 0 } h ? h : null);
+            Arg("--history", "") is { Length: > 0 } h ? h : null,
+            Arg("--review-since", "") is { Length: > 0 } rs ? rs : null);
     }
 }
 

@@ -86,14 +86,24 @@ public class DiffMarksTests
     }
 
     [Fact]
-    public void Lines_changed_since_the_review_and_where_lines_went_are_marked()
+    public void Changes_already_there_when_marked_and_where_lines_went_since_are_marked_apart()
     {
-        // New-side numbers: a=1, B=2, d=3, e=4, g=5. Since the review B changed, and something above g went.
-        var delta = new ReviewDelta(new HashSet<int> { 2 }, new HashSet<int> { 5 });
+        // Old-side numbers: a=1, b=2, c=3, d=4, f=5, g=6. New-side: a=1, B=2, d=3, e=4, g=5.
+        // Since the mark B was written and something above g went; e was added and b, c removed before it.
+        var delta = new ReviewDelta(new HashSet<int> { 2 }, new HashSet<int> { 5 }) { OlderRemovals = new HashSet<int> { 2, 3 } };
 
-        var marks = DiffMarks.Build(Lines(Patch), null, delta).Where(m => m.Kind == DiffMarkKind.SinceReview);
+        var marks = DiffMarks.Build(Lines(Patch), null, delta);
 
-        Assert.Equal([new DiffMark(4, 1, DiffMarkKind.SinceReview), new DiffMark(8, 1, DiffMarkKind.SinceReview)], marks);
+        // Rows: hunk, a, -b, -c, +B, d, +e, -f, g.
+        Assert.Equal(
+            [
+                new DiffMark(2, 2, DiffMarkKind.OlderRemoved),
+                new DiffMark(4, 1, DiffMarkKind.Added),
+                new DiffMark(6, 1, DiffMarkKind.OlderAdded),
+                new DiffMark(7, 1, DiffMarkKind.Removed),
+                new DiffMark(8, 1, DiffMarkKind.RemovedSince),
+            ],
+            marks);
     }
 
     [Fact]

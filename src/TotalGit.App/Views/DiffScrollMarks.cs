@@ -26,7 +26,9 @@ public sealed class DiffScrollMarks : Control
     private static readonly IBrush TrackBrush = Palette.ScrollTrack;
     private static readonly IBrush RemovedBrush = Palette.MarkRemoved;
     private static readonly IBrush AddedBrush = Palette.MarkAdded;
-    private static readonly IBrush SinceReviewBrush = Palette.Purple;
+    private static readonly IBrush OlderRemovedBrush = Palette.MarkOlderRemoved;
+    private static readonly IBrush OlderAddedBrush = Palette.MarkOlderAdded;
+    private static readonly IBrush RemovedSinceBrush = Palette.Error;
     private static readonly IBrush CommentBrush = Palette.Blue;
     private static readonly IPen CommentRing = new Pen(Palette.CommentRing, 1.5);
 
@@ -112,8 +114,14 @@ public sealed class DiffScrollMarks : Control
                 case DiffMarkKind.Added:
                     ctx.FillRectangle(AddedBrush, new Rect(width - 2 - lane, y, lane, h));
                     break;
-                case DiffMarkKind.SinceReview:
-                    ctx.FillRectangle(SinceReviewBrush, new Rect(Math.Floor(width / 2) - 1, y, 2, h));
+                case DiffMarkKind.OlderRemoved:
+                    ctx.FillRectangle(OlderRemovedBrush, new Rect(2, y, lane, h));
+                    break;
+                case DiffMarkKind.OlderAdded:
+                    ctx.FillRectangle(OlderAddedBrush, new Rect(width - 2 - lane, y, lane, h));
+                    break;
+                case DiffMarkKind.RemovedSince:
+                    ctx.FillRectangle(RemovedSinceBrush, new Rect(Math.Floor(width / 2) - 1, y, 2, h));
                     break;
             }
         }

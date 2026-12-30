@@ -20,8 +20,9 @@ public sealed class RepositorySession : IDisposable
     private bool _disposed;
     private IEnumerator<Commit>? _history;
     private bool _hasMore = true;
-    private string? _patchKey;
-    private Patch? _patch;
+    // The last few tree diffs, newest first: a review compares base, marked and head commits in turn.
+    private readonly List<(string Key, Patch Patch)> _patches = [];
+    private const int PatchCacheSize = 4;
 
     static RepositorySession()
     {
@@ -252,6 +253,23 @@ public sealed class RepositorySession : IDisposable
         using (Use()) return LookupCommit(commitSha)?[path]?.Target is Blob blob ? blob.Sha : null;
     }
 
+    /// <summary>
+    /// A file's text at a commit (<paramref name="text"/> is null when the file isn't there). False when it can't be
+    /// read as text: the commit is missing, or the file is binary or larger than <paramref name="maxBytes"/>.
+    /// </summary>
+    public bool TryTextAt(string commitSha, string path, out string? text, long maxBytes = 2_000_000)
+    {
+        text = null;
+        using (Use())
+        {
+            if (LookupCommit(commitSha) is not { } commit) return false;
+            if (commit[path]?.Target is not { } target) return true;
+            if (target is not Blob blob || blob.Size > maxBytes || blob.IsBinary) return false;
+            text = blob.GetContentText();
+            return true;
+        }
+    }
+
     /// <summary>The SHA of the commit a ref or revspec points to (tags peeled), or null when it doesn't resolve.</summary>
     public string? ResolveCommit(string revspec)
     {
@@ -398,14 +416,22 @@ public sealed class RepositorySession : IDisposable
         return TreePatch(from.Tree, to.Tree);
     }
 
-    /// <summary>The diff between two trees (null: the empty tree), with renames detected. The last one is cached.</summary>
+    /// <summary>The diff between two trees (null: the empty tree), with renames detected. The last few are cached.</summary>
     private Patch TreePatch(Tree? from, Tree to)
     {
         var key = $"{from?.Sha}..{to.Sha}";
-        if (_patchKey == key && _patch is not null) return _patch;
-        _patch = _repo.Diff.Compare<Patch>(from, to, new CompareOptions { Similarity = SimilarityOptions.Renames });
-        _patchKey = key;
-        return _patch;
+        var index = _patches.FindIndex(p => p.Key == key);
+        if (index >= 0)
+        {
+            var hit = _patches[index];
+            _patches.RemoveAt(index);
+            _patches.Insert(0, hit);
+            return hit.Patch;
+        }
+        var patch = _repo.Diff.Compare<Patch>(from, to, new CompareOptions { Similarity = SimilarityOptions.Renames });
+        _patches.Insert(0, (key, patch));
+        if (_patches.Count > PatchCacheSize) _patches.RemoveAt(_patches.Count - 1);
+        return patch;
     }
 
     private static FileChange[] ToChanges(Patch patch) => patch

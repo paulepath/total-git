@@ -33,6 +33,9 @@ public sealed partial class ReviewFileItem(FileChange change, bool isGenerated) 
     /// <summary>Test code (by its name or folder): can be hidden to review later.</summary>
     public bool IsTest { get; } = TestFiles.IsTest(change.Path);
 
+    /// <summary>Markdown (docs, readmes): can be left out of the list.</summary>
+    public bool IsMarkdown { get; } = System.IO.Path.GetExtension(change.Path).ToLowerInvariant() is ".md" or ".markdown" or ".mdx";
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsReviewed), nameof(IsRejected), nameof(IsDone), nameof(IsChanged), nameof(IsNotReviewed),
         nameof(IsRejectedOrChanged), nameof(StateBrush), nameof(StateText))]

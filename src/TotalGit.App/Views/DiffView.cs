@@ -41,13 +41,23 @@ public sealed partial class DiffView : Control
     private static readonly IBrush NoticeBrush = Palette.TextMuted;
     private static readonly IBrush FillerBrush = Palette.DiffFiller;
     private static readonly IBrush DividerBrush = Palette.Border;
-    private static readonly IBrush SinceReviewBrush = Palette.Purple;
-    private static readonly IBrush SinceReviewTint = Palette.DiffSinceReview;
+    // Changes already there when the file was approved or rejected (with the newer ones in the usual colours).
+    private static readonly IBrush OlderAddedBrush = Palette.DiffOlderAdded;
+    private static readonly IBrush OlderRemovedBrush = Palette.DiffOlderRemoved;
+    private static readonly IBrush OlderAddedWordBrush = Palette.DiffOlderAddedWord;
+    private static readonly IBrush OlderRemovedWordBrush = Palette.DiffOlderRemovedWord;
+    private static readonly IBrush OlderAddedGutterBrush = Palette.DiffOlderAddedGutter;
+    private static readonly IBrush OlderRemovedGutterBrush = Palette.DiffOlderRemovedGutter;
+    private static readonly IBrush OlderAddedSignBrush = Palette.Purple;
+    private static readonly IBrush OlderRemovedSignBrush = Palette.Warning;
 
     public static readonly StyledProperty<TotalGit.Core.Hosting.ReviewDelta?> SinceReviewProperty =
         AvaloniaProperty.Register<DiffView, TotalGit.Core.Hosting.ReviewDelta?>(nameof(SinceReview));
 
-    /// <summary>Lines changed since the file was reviewed (new-side numbers): marked in violet over the usual colours.</summary>
+    /// <summary>
+    /// Which changes came since the file was approved or rejected: those stay green and red, the ones already there
+    /// are purple and yellow, and a red line marks where lines went that the diff can't show. Null: all in green and red.
+    /// </summary>
     public TotalGit.Core.Hosting.ReviewDelta? SinceReview
     {
         get => GetValue(SinceReviewProperty);
@@ -190,6 +200,7 @@ public sealed partial class DiffView : Control
             _splitRows = diff is not null ? SplitDiff.Build(diff.Lines) : [];
             _splitLines = diff is not null ? SplitRowIndex.Build(diff.Lines, _splitRows) : [];
             _splitRowOf = new int[diff?.Lines.Count ?? 0];
+            _shownNewLines = diff is not null ? TotalGit.Core.Hosting.ReviewDelta.ShownNewLines(diff.Lines) : new HashSet<int>();
             for (var row = 0; row < _splitLines.Length; row++)
             {
                 if (_splitLines[row].Left >= 0) _splitRowOf[_splitLines[row].Left] = row;
@@ -472,19 +483,13 @@ public sealed partial class DiffView : Control
             }
 
             var line = diff.Lines[i];
-            var (bg, gutterBg, sign, signBrush) = line.Kind switch
-            {
-                DiffLineKind.Added => (AddedBrush, AddedGutterBrush, "+", AddedSignBrush),
-                DiffLineKind.Removed => (RemovedBrush, RemovedGutterBrush, "-", RemovedSignBrush),
-                DiffLineKind.Hunk => (HunkBrush, HunkBrush, "", TextBrush),
-                _ => ((IBrush?)null, (IBrush?)null, "", TextBrush),
-            };
+            var (bg, gutterBg, sign, signBrush) = LineStyle(line);
             if (bg is not null) ctx.FillRectangle(bg, new Rect(GutterWidth * 2, y, width - GutterWidth * 2, LineHeight));
             if (gutterBg is not null) ctx.FillRectangle(gutterBg, new Rect(0, y, GutterWidth * 2, LineHeight));
 
             if (line.OldLine is { } o) DrawNumber(ctx, o, 0, y);
             if (line.NewLine is { } n) DrawNumber(ctx, n, GutterWidth, y);
-            DrawSinceReview(ctx, line, GutterWidth * 2, width - GutterWidth * 2, y);
+            DrawRemovedSince(ctx, line, GutterWidth * 2, width - GutterWidth * 2, y);
 
             using (ctx.PushClip(new Rect(GutterWidth * 2, y, width - GutterWidth * 2, LineHeight)))
             {
@@ -547,17 +552,12 @@ public sealed partial class DiffView : Control
             return;
         }
 
-        var (bg, gutterBg, sign, signBrush) = l.Kind switch
-        {
-            DiffLineKind.Added => (AddedBrush, AddedGutterBrush, "+", AddedSignBrush),
-            DiffLineKind.Removed => (RemovedBrush, RemovedGutterBrush, "-", RemovedSignBrush),
-            _ => ((IBrush?)null, (IBrush?)null, "", TextBrush),
-        };
+        var (bg, gutterBg, sign, signBrush) = LineStyle(l);
         if (bg is not null) ctx.FillRectangle(bg, new Rect(x + GutterWidth, y, w - GutterWidth, LineHeight));
         if (gutterBg is not null) ctx.FillRectangle(gutterBg, new Rect(x, y, GutterWidth, LineHeight));
 
         if ((left ? l.OldLine : l.NewLine) is { } n) DrawNumber(ctx, n, x, y);
-        if (!left) DrawSinceReview(ctx, l, x + GutterWidth, w - GutterWidth, y);
+        if (!left) DrawRemovedSince(ctx, l, x + GutterWidth, w - GutterWidth, y);
 
         using (ctx.PushClip(new Rect(x + GutterWidth, y, w - GutterWidth, LineHeight)))
         {
@@ -569,20 +569,35 @@ public sealed partial class DiffView : Control
         }
     }
 
+    /// <summary>A line's background, gutter and sign: older changes (see <see cref="SinceReview"/>) in their own colours.</summary>
+    private (IBrush? Background, IBrush? Gutter, string Sign, IBrush SignBrush) LineStyle(DiffLine line)
+    {
+        var older = SinceReview?.IsOlder(line) == true;
+        return line.Kind switch
+        {
+            DiffLineKind.Added when older => (OlderAddedBrush, OlderAddedGutterBrush, "+", OlderAddedSignBrush),
+            DiffLineKind.Removed when older => (OlderRemovedBrush, OlderRemovedGutterBrush, "-", OlderRemovedSignBrush),
+            DiffLineKind.Added => (AddedBrush, AddedGutterBrush, "+", AddedSignBrush),
+            DiffLineKind.Removed => (RemovedBrush, RemovedGutterBrush, "-", RemovedSignBrush),
+            DiffLineKind.Hunk => (HunkBrush, HunkBrush, "", TextBrush),
+            _ => (null, null, "", TextBrush),
+        };
+    }
+
     /// <summary>
-    /// The violet marks for changes since the file was reviewed: a bar and tint on lines added since, and a thin
-    /// line above where lines were removed since.
+    /// A thin red line where lines were removed since the file was marked that the diff can't show (they were added
+    /// before the mark, so they're in neither the base nor the current version).
     /// </summary>
-    private void DrawSinceReview(DrawingContext ctx, DiffLine line, double x, double w, double y)
+    private void DrawRemovedSince(DrawingContext ctx, DiffLine line, double x, double w, double y)
     {
         if (SinceReview is not { } delta || line.Kind == DiffLineKind.Removed || line.NewLine is not { } n) return;
-        if (delta.NewLines.Contains(n))
-        {
-            ctx.FillRectangle(SinceReviewTint, new Rect(x, y, w, LineHeight));
-            ctx.FillRectangle(SinceReviewBrush, new Rect(x, y, 3, LineHeight));
-        }
-        if (delta.RemovedBefore.Contains(n)) ctx.FillRectangle(SinceReviewBrush, new Rect(x, y - 1, Math.Min(w, 220), 2));
+        var (above, below) = delta.RemovedSinceAround(n, _shownNewLines);
+        if (above) ctx.FillRectangle(RemovedSignBrush, new Rect(x, y - 1, Math.Min(w, 220), 2));
+        if (below) ctx.FillRectangle(RemovedSignBrush, new Rect(x, y + LineHeight - 1, Math.Min(w, 220), 2));
     }
+
+    // The current version's lines the diff shows, for where to mark lines removed since the file's mark.
+    private IReadOnlySet<int> _shownNewLines = new HashSet<int>();
 
     /// <summary>
     /// Scrolls to the next (or previous) block of changes below (above) the top of the view; false when there's none.
@@ -668,7 +683,10 @@ public sealed partial class DiffView : Control
         var ranges = _highlights.For(line);
         if (ranges.Count > 0)
         {
-            var wordBrush = line.Kind == DiffLineKind.Added ? AddedWordBrush : RemovedWordBrush;
+            var older = SinceReview?.IsOlder(line) == true;
+            var wordBrush = line.Kind == DiffLineKind.Added
+                ? older ? OlderAddedWordBrush : AddedWordBrush
+                : older ? OlderRemovedWordBrush : RemovedWordBrush;
             // Fill the row height, not just the glyph box (the text sits 2px below the row top).
             var top = new Point(origin.X, origin.Y - 2);
             foreach (var r in ranges)

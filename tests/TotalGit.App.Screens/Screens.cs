@@ -277,6 +277,50 @@ internal static class Screens
                 await Settle(() => false, 1);
                 await Save(branchReview, "local-review-test-left");
             }
+
+            // Changes since each file was marked (--review-since <revision>): the files are approved (Python ones
+            // rejected) at the branch's head, then the branch moves on to the revision. Shows the colours of older and
+            // newer changes, "Since my mark", and the filters.
+            if (o.ReviewSince is { } later && Wanted("since"))
+            {
+                localVm.HideTests = false;
+                foreach (var f in localVm.Files.ToList())
+                {
+                    if (f.Path.EndsWith(".py")) await localVm.RejectFileCommand.ExecuteAsync(f);
+                    else await localVm.ApproveFileCommand.ExecuteAsync(f);
+                }
+                Git(o.Repo, "branch", "-f", reviewHead, later);
+                await localVm.LoadAsync();
+                await Settle(() => false, 2);
+                localVm.SelectedFile = null;
+                await Settle(() => false, 1);
+                await Save(branchReview, "since-overview");
+                var code = localVm.Files.Where(f => !f.IsMarkdown).ToList();
+                foreach (var f in code)
+                {
+                    localVm.SelectedFile = f;
+                    await Settle(() => false, 1.5);
+                    await Save(branchReview, $"since-{f.FileName}");
+                }
+                localVm.OnlySinceMark = true;
+                foreach (var f in code)
+                {
+                    localVm.SelectedFile = f;
+                    await Settle(() => false, 1.5);
+                    await Save(branchReview, $"since-only-{f.FileName}");
+                }
+                localVm.SelectedFile = null;
+                localVm.IgnoreCommentChanges = true;
+                localVm.IgnoreMarkdown = true;
+                await Settle(() => false, 2);
+                await Save(branchReview, "since-filtered");
+                localVm.OnlySinceMark = false;
+                await Settle(() => false, 2);
+                await Save(branchReview, "since-filtered-whole");
+                localVm.HideReviewed = true;
+                await Settle(() => false, 1);
+                await Save(branchReview, "since-filtered-approved-hidden");
+            }
         }
 
         // Switching theme with the windows open: everything should repaint in the other theme's colours.

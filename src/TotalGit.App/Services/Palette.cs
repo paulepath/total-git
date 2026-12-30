@@ -225,7 +225,15 @@ public static class Palette
     public static readonly SolidColorBrush DiffAddedGutter = Make("#2FBF71", "#CCFFD8", 0.28, 1);
     public static readonly SolidColorBrush DiffRemovedGutter = Make("#E5392F", "#FFD7D5", 0.3, 1);
     public static readonly SolidColorBrush DiffHunk = Make("#2D7BF4", "#DDF4FF", 0.14, 1);
-    public static readonly SolidColorBrush DiffSinceReview = Make("#30A371F7", "#1F8250DF");
+    // Changes already there when a file was approved or rejected (the review window): purple added, yellow removed.
+    public static readonly SolidColorBrush DiffOlderAdded = Make("#A371F7", "#F6EEFF", 0.12, 1);
+    public static readonly SolidColorBrush DiffOlderRemoved = Make("#D29922", "#FFF8C5", 0.12, 1);
+    public static readonly SolidColorBrush DiffOlderAddedWord = Make("#A371F7", "#E2CCFF", 0.45, 1);
+    public static readonly SolidColorBrush DiffOlderRemovedWord = Make("#D29922", "#F5DE8E", 0.45, 1);
+    public static readonly SolidColorBrush DiffOlderAddedGutter = Make("#A371F7", "#ECDDFF", 0.28, 1);
+    public static readonly SolidColorBrush DiffOlderRemovedGutter = Make("#D29922", "#FFEFA8", 0.3, 1);
+    public static readonly SolidColorBrush MarkOlderAdded = Make("#A371F7", "#8250DF", 0.85, 1);
+    public static readonly SolidColorBrush MarkOlderRemoved = Make("#D29922", "#BF8700", 0.85, 1);
     public static readonly SolidColorBrush DiffSelection = Make("#3B82F6", "#0969DA", 0.38, 0.22);
     public static readonly SolidColorBrush MarkAdded = Make("#2FBF71", "#2DA44E", 0.85, 1);
     public static readonly SolidColorBrush MarkRemoved = Make("#E5392F", "#E5534B", 0.85, 1);

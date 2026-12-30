@@ -206,6 +206,7 @@ public sealed partial class PullRequestReviewViewModel : ObservableObject, IComm
             Commits = CommitItems.Select(c => c.Summary).ToList();
             // A reload shows all the changes again (the commit picked may be gone after a rebase).
             _selectedCommit = null;
+            _commitRange = null;
             OnPropertyChanged(nameof(SelectedCommit));
             OnPropertyChanged(nameof(IsCommitView));
             SetFiles(files, generated);
@@ -219,6 +220,7 @@ public sealed partial class PullRequestReviewViewModel : ObservableObject, IComm
         IsLoading = false;
         UpdateStates();
         await PrepareSinceLastReviewAsync();
+        _ = RefreshCommentOnlyAsync();
         if (SelectedFile is { } open) await ReloadDiffAsync(open);
     }
 
@@ -310,6 +312,7 @@ public sealed partial class PullRequestReviewViewModel : ObservableObject, IComm
             OnPropertyChanged();
             OnPropertyChanged(nameof(IsCommitView));
             OnPropertyChanged(nameof(CommitViewText));
+            OnPropertyChanged(nameof(CanShowSinceMark));
             foreach (var c in CommitItems) c.IsSelected = c == value;
             _ = ShowCommitAsync(value);
         }
@@ -336,6 +339,9 @@ public sealed partial class PullRequestReviewViewModel : ObservableObject, IComm
             _commitRange = null;
             SetFiles(_allFiles, _generated);
             UpdateStates();
+            _ = RefreshCommentOnlyAsync();
+            // The open file was reopened before its review state was back: show it again with its mark.
+            if (SelectedFile is { } reopened) await ReloadDiffAsync(reopened);
             return;
         }
         var session = _ctx.Session;
@@ -351,6 +357,7 @@ public sealed partial class PullRequestReviewViewModel : ObservableObject, IComm
             if (SinceLastReview) SinceLastReview = false;
             SetFiles(files, _generated);
             UpdateStates();
+            _ = RefreshCommentOnlyAsync();
             if (SelectedFile is { } open) await ReloadDiffAsync(open);
         }
         catch (Exception ex) when (ex is LibGit2Sharp.LibGit2SharpException or ArgumentException or InvalidOperationException)
@@ -373,6 +380,8 @@ public sealed partial class PullRequestReviewViewModel : ObservableObject, IComm
         .Where(f => !OnlyRejected || f.IsRejectedOrChanged || f.IsOpen)
         .Where(f => !HideTests || !f.IsTest || f.IsOpen)
         .Where(f => !SinceLastReview || _sinceChanged.Contains(f.Path))
+        .Where(f => !IgnoreMarkdown || !f.IsMarkdown || f.IsOpen)
+        .Where(f => !IgnoreCommentChanges || !_commentOnly.Contains(f.Path) || f.IsOpen)
         .ToList();
 
     public IReadOnlyList<ReviewFileItem> SourceFiles => Files.Where(f => !f.IsGenerated).ToList();
@@ -406,6 +415,108 @@ public sealed partial class PullRequestReviewViewModel : ObservableObject, IComm
             _ctx.Settings.Save();
         }
         UpdateNodes();
+    }
+
+    /// <summary>Whether any file is approved or rejected (changed since or not).</summary>
+    public bool HasMarkedFiles => Files.Any(f => !f.IsNotReviewed);
+
+    /// <summary>"Since my mark" means something: files are marked, and the diffs are of the whole review.</summary>
+    public bool CanShowSinceMark => HasMarkedFiles && !IsCommitView && !SinceLastReview;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VisibleFiles))]
+    public partial bool IgnoreMarkdown { get; set; }
+
+    partial void OnIgnoreMarkdownChanged(bool value) => UpdateNodes();
+
+    public int MarkdownCount => Files.Count(f => f.IsMarkdown);
+    public bool HasMarkdown => MarkdownCount > 0;
+    public string IgnoreMarkdownText => $"Ignore Markdown files ({MarkdownCount})";
+
+    /// <summary>
+    /// Leave out files whose changes are only to comments (and blank lines): in what the diffs show, so with
+    /// <see cref="OnlySinceMark"/> a file whose only change since it was approved is a comment drops out.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VisibleFiles), nameof(IgnoreCommentsText))]
+    public partial bool IgnoreCommentChanges { get; set; }
+
+    partial void OnIgnoreCommentChangesChanged(bool value)
+    {
+        if (value) _ = RefreshCommentOnlyAsync();
+        else
+        {
+            // Stops a check still running.
+            Interlocked.Increment(ref _commentRequest);
+            _checkingComments = false;
+            UpdateNodes();
+        }
+    }
+
+    // The files whose changes are only to comments, and whether that's still being worked out.
+    private IReadOnlySet<string> _commentOnly = new HashSet<string>();
+    // Answers already worked out, by file and the two commits compared (so marking a file re-checks only that file).
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Path, string From, string To), bool> _commentOnlyCache = new();
+    private bool _checkingComments;
+    private int _commentRequest;
+
+    public string IgnoreCommentsText => !IgnoreCommentChanges ? "Ignore comment-only changes"
+        : _checkingComments ? "Ignore comment-only changes (checking…)"
+        : $"Ignore comment-only changes ({_commentOnly.Count} file{(_commentOnly.Count == 1 ? "" : "s")})";
+
+    /// <summary>
+    /// Works out which files' changes are only to comments, comparing each file's code without comments at the two
+    /// ends of its diff. Does nothing unless those files are being left out. A file that can't be read as text at
+    /// either end (binary, too large) is never left out.
+    /// </summary>
+    private async Task RefreshCommentOnlyAsync()
+    {
+        if (!IgnoreCommentChanges || CurrentScope() is not { } scope) return;
+        var request = Interlocked.Increment(ref _commentRequest);
+        // What was left out was for the old range: show everything until it's known again.
+        _commentOnly = new HashSet<string>();
+        UpdateNodes();
+        _checkingComments = true;
+        OnPropertyChanged(nameof(IgnoreCommentsText));
+        var session = _ctx.Session;
+        var cache = _commentOnlyCache;
+        var files = Files.Where(f => !f.Change.IsBinary && CodeComments.Supports(f.Path))
+            .Select(f => (f.Path, Marked: !f.IsNotReviewed, Mark: _ctx.Marks.Get(_marksKey, f.Path)))
+            .ToList();
+        IReadOnlySet<string> found;
+        try
+        {
+            found = await Task.Run(() =>
+            {
+                var result = new HashSet<string>();
+                foreach (var f in files)
+                {
+                    if (request != Volatile.Read(ref _commentRequest)) break;
+                    var (from, _) = Resolve(scope, f.Marked, f.Mark, session);
+                    if (cache.GetOrAdd((f.Path, from, scope.Head), _ => CommentOnly(session, f.Path, from, scope.Head))) result.Add(f.Path);
+                }
+                return result;
+            });
+        }
+        catch (Exception ex) when (ex is LibGit2Sharp.LibGit2SharpException or ObjectDisposedException or ArgumentException)
+        {
+            found = new HashSet<string>();
+        }
+        if (request != _commentRequest) return;
+        _commentOnly = found;
+        _checkingComments = false;
+        OnPropertyChanged(nameof(IgnoreCommentsText));
+        OnPropertyChanged(nameof(VisibleFiles));
+        UpdateNodes();
+    }
+
+    /// <summary>Whether a file's changes between two commits are only to comments (off the UI thread).</summary>
+    private static bool CommentOnly(RepositorySession session, string path, string from, string to)
+    {
+        // A file renamed in the range isn't at its path at the start, so it counts as added: a rename can matter (imports).
+        return session.TryTextAt(from, path, out var before)
+            && session.TryTextAt(to, path, out var after)
+            && CodeComments.OnlyCommentsDiffer(path, before, after);
     }
 
     public int TestCount => Files.Count(f => f.IsTest);
@@ -519,6 +630,11 @@ public sealed partial class PullRequestReviewViewModel : ObservableObject, IComm
         OnPropertyChanged(nameof(TestCount));
         OnPropertyChanged(nameof(HasTests));
         OnPropertyChanged(nameof(HideTestsText));
+        OnPropertyChanged(nameof(HasMarkedFiles));
+        OnPropertyChanged(nameof(CanShowSinceMark));
+        OnPropertyChanged(nameof(MarkdownCount));
+        OnPropertyChanged(nameof(HasMarkdown));
+        OnPropertyChanged(nameof(IgnoreMarkdownText));
     }
 
     private void OnDetailsChanged()
@@ -645,6 +761,10 @@ public sealed partial class PullRequestReviewViewModel : ObservableObject, IComm
             _ctx.Marks.Unmark(_marksKey, file.Path);
         }
         FilesChanged();
+        // With no marks left there's nothing for it to do, and the button that turns it off is hidden.
+        if (!HasMarkedFiles) OnlySinceMark = false;
+        // Each file's diff starts at its mark: this one's has just moved.
+        if (OnlySinceMark) _ = RefreshCommentOnlyAsync();
         if (file == SelectedFile) await ReloadDiffAsync(file);
 
         // Approved and rejected are both "viewed" on the host: only a change to or from no mark goes there.
@@ -662,6 +782,8 @@ public sealed partial class PullRequestReviewViewModel : ObservableObject, IComm
             if (before.Mark is { } mark) _ctx.Marks.Mark(_marksKey, file.Path, mark);
             else _ctx.Marks.Unmark(_marksKey, file.Path);
             FilesChanged();
+            if (OnlySinceMark) _ = RefreshCommentOnlyAsync();
+            if (file == SelectedFile) _ = ReloadDiffAsync(file);
             ShowError($"Couldn't mark {file.FileName} as {(verdict is null ? "not viewed" : "viewed")}: {ex.Message}");
             return false;
         }
@@ -817,6 +939,44 @@ public sealed partial class PullRequestReviewViewModel : ObservableObject, IComm
         if (SelectedFile is { } file) _ = ReloadDiffAsync(file);
     }
 
+    /// <summary>
+    /// Each file approved or rejected shows only what changed since (from the commit it was marked at), in plain
+    /// green and red. Files not marked show all their changes.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool OnlySinceMark { get; set; }
+
+    partial void OnOnlySinceMarkChanged(bool value)
+    {
+        if (SelectedFile is { } file) _ = ReloadDiffAsync(file);
+        _ = RefreshCommentOnlyAsync();
+    }
+
+    // The open file's diff starts at its mark (so its old side isn't the review's base).
+    private bool _diffFromMark;
+
+    /// <summary>What the diffs cover: the review (or one commit, or since the last review) up to its head.</summary>
+    /// <param name="UseMarks">Files' marks count: their colours, and where <see cref="OnlySinceMark"/> starts them.</param>
+    private sealed record DiffScope(string Head, string From, bool UseMarks, bool OnlySinceMark);
+
+    private DiffScope? CurrentScope()
+    {
+        if (Pr.MergeBase is not { } mergeBase || Pr.HeadSha is not { } head) return null;
+        if (_commitRange is { } range) return new DiffScope(range.To, range.From, false, false);
+        if (SinceLastReview && LastReviewSha is { } since) return new DiffScope(head, since, false, false);
+        return new DiffScope(head, mergeBase, true, OnlySinceMark);
+    }
+
+    /// <summary>
+    /// Where a file's diff starts, and the commit it was approved or rejected at when that's here to compare with
+    /// (off the UI thread: it looks the commit up).
+    /// </summary>
+    private static (string From, string? MarkSha) Resolve(DiffScope scope, bool marked, ReviewMark? mark, RepositorySession session)
+    {
+        var markSha = scope.UseMarks && marked && mark is not null ? session.ResolveCommit(mark.HeadSha) : null;
+        return (scope.OnlySinceMark && markSha is not null ? markSha : scope.From, markSha);
+    }
+
     partial void OnWholeFileDiffChanged(bool value)
     {
         _ctx.Settings.DiffWholeFile = value;
@@ -829,6 +989,7 @@ public sealed partial class PullRequestReviewViewModel : ObservableObject, IComm
         ++_diffRequest;
         Diff = null;
         SinceReview = null;
+        _diffFromMark = false;
         FileNote = null;
         return Task.CompletedTask;
     }
@@ -837,36 +998,47 @@ public sealed partial class PullRequestReviewViewModel : ObservableObject, IComm
     {
         var request = ++_diffRequest;
         OnPropertyChanged(nameof(IsGeneratedHidden));
-        if (Pr.MergeBase is not { } mergeBase || Pr.HeadSha is not { } head) return;
+        if (CurrentScope() is not { } scope) return;
         if (file.IsGenerated && !ShowGenerated)
         {
             Diff = null;
             SinceReview = null;
+            _diffFromMark = false;
             UpdateFileHeader();
             return;
         }
-        var from = SinceLastReview && LastReviewSha is { } since ? since : mergeBase;
-        if (_commitRange is { } range) (from, head) = range;
         var whole = WholeFileDiff;
         var ignore = IgnoreWhitespace;
         var session = _ctx.Session;
+        var marked = !file.IsNotReviewed;
         try
         {
             var mark = _ctx.Marks.Get(_marksKey, file.Path);
-            var (diff, delta) = await Task.Run(() =>
+            var (diff, delta, fromMark) = await Task.Run(() =>
             {
-                var d = session.GetRangeFileDiff(from, head, file.Path, whole, ignore);
-                // The lines changed since the file was reviewed, when the reviewed commit is here to compare with.
-                ReviewDelta? changed = null;
-                if (file.IsChanged && mark is not null && mark.HeadSha != head && !IsCommitView && session.ResolveCommit(mark.HeadSha) is not null)
-                    changed = ReviewDelta.From(session.GetRangeFileDiff(mark.HeadSha, head, file.Path, ignoreWhitespace: ignore));
-                return (d, changed);
+                var (from, markSha) = Resolve(scope, marked, mark, session);
+                var d = session.GetRangeFileDiff(from, scope.Head, file.Path, whole, ignore);
+                if (markSha is null) return (d, (ReviewDelta?)null, false);
+                if (scope.OnlySinceMark) return (d, null, true);
+                // Marked at the head: nothing since, and every change was already there.
+                if (markSha == scope.Head) return (d, ReviewDelta.From(new FileDiff(file.Path, false, [], false), d), false);
+                // Which changes came since the mark and which were already there, for their colours.
+                var since = session.GetRangeFileDiff(markSha, scope.Head, file.Path, ignoreWhitespace: ignore);
+                var before = session.GetRangeFileDiff(from, markSha, file.Path, ignoreWhitespace: ignore);
+                // A cut-short diff would put lines in the wrong colour: show them all in the usual ones instead.
+                if (since.Truncated || before.Truncated || d.Truncated) return (d, null, false);
+                return (d, ReviewDelta.From(since, before), false);
             });
             if (request != _diffRequest) return;
+            _diffFromMark = fromMark;
             Diff = diff;
             SinceReview = delta;
             UpdateFileHeader();
             RebuildDiffThreads();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The repository was closed (or reopened) meanwhile.
         }
         catch (Exception ex) when (ex is LibGit2Sharp.LibGit2SharpException or ArgumentException or IOException or GitCommandException)
         {
@@ -874,27 +1046,52 @@ public sealed partial class PullRequestReviewViewModel : ObservableObject, IComm
         }
     }
 
+    /// <summary>The note shows changes since the file's mark (with a green bar).</summary>
+    [ObservableProperty]
+    public partial bool FileNoteIsNew { get; private set; }
+
     private void UpdateFileHeader()
     {
         if (SelectedFile is not { } file)
         {
             FileNote = null;
+            FileNoteIsNew = false;
             return;
         }
-        var marked = file.State == FileReviewState.ChangedSinceRejected ? "rejected" : "approved";
+        var mark = _ctx.Marks.Get(_marksKey, file.Path);
+        var marked = file.IsRejectedOrChanged ? "rejected" : "approved";
+        var when = mark is not null ? $" {DateText.Relative(mark.MarkedAt)}" : "";
+        FileNoteIsNew = SinceReview is { HasChangesSince: true } || _diffFromMark && Diff is { Lines.Count: > 0 };
         FileNote = file.State switch
         {
-            FileReviewState.ChangedSinceReview or FileReviewState.ChangedSinceRejected when SinceReview is { Count: > 0 } d =>
-                $"Changed since you {marked} it: {d.Count} change{(d.Count == 1 ? "" : "s")} marked in violet.",
             _ when IsCommitView => null,
-            FileReviewState.ChangedSinceReview when _ctx.Marks.Get(_marksKey, file.Path) is null =>
+            _ when _diffFromMark => Diff is { Lines.Count: 0 }
+                ? $"No changes since you {marked} it{when}."
+                : $"Only the changes since you {marked} it{when}.",
+            _ when SinceReview is { HasChangesSince: true } d =>
+                $"Changed since you {marked} it ({SinceCounts(d)}): new changes are green and red, the ones you'd seen purple and yellow.",
+            _ when SinceReview is not null =>
+                $"{(marked == "approved" ? "Approved" : "Rejected")}{when}, unchanged since: its changes are purple and yellow.",
+            FileReviewState.ChangedSinceReview when mark is null =>
                 "Changed since you marked it viewed on GitHub. Total Git can't show which lines, because it was marked elsewhere.",
             FileReviewState.ChangedSinceReview or FileReviewState.ChangedSinceRejected => $"Changed since you {marked} it.",
             FileReviewState.Reviewed => "Approved.",
             FileReviewState.Rejected => "Rejected.",
             _ => null,
         };
+        // Lines added before the mark and removed since are marked on the line after them, which may not be shown
+        // (past the end of the file, or away from every change in the whole review).
+        if (FileNote is not null && SinceReview is { RemovedBefore.Count: > 0 } delta && Diff is { } shown
+            && delta.HasUnplacedRemovals(ReviewDelta.ShownNewLines(shown.Lines)))
+            FileNote += " Some lines removed since aren't shown here: Since my mark shows them.";
     }
+
+    /// <summary>"+3 −2": the lines added and removed since a file's mark.</summary>
+    private static string SinceCounts(ReviewDelta d) => string.Join(" ", new[]
+    {
+        d.AddedSince > 0 ? $"+{d.AddedSince}" : null,
+        d.RemovedSince > 0 ? $"−{d.RemovedSince}" : null,
+    }.OfType<string>());
 
     // ------------------------------------------------------------------ since the last review
 
@@ -919,6 +1116,7 @@ public sealed partial class PullRequestReviewViewModel : ObservableObject, IComm
 
     partial void OnSinceLastReviewChanged(bool value)
     {
+        OnPropertyChanged(nameof(CanShowSinceMark));
         UpdateNodes();
         if (SelectedFile is { } f)
         {
@@ -927,6 +1125,7 @@ public sealed partial class PullRequestReviewViewModel : ObservableObject, IComm
         }
         // Comments need line numbers against the whole pull request.
         RebuildDiffThreads();
+        _ = RefreshCommentOnlyAsync();
     }
 
     private async Task PrepareSinceLastReviewAsync()
@@ -994,10 +1193,13 @@ public sealed partial class PullRequestReviewViewModel : ObservableObject, IComm
             CanCommentOnDiff = false;
             return;
         }
-        // In "since the last review" the old side isn't the pull request's base, so comments would land wrongly.
-        CanCommentOnDiff = Pr.CanComment && Pr.HeadSha is not null && !diff.IsBinary && !SinceLastReview;
+        // In "since the last review" (or since the file's mark) the old side isn't the pull request's base, so comments would land wrongly.
+        CanCommentOnDiff = Pr.CanComment && Pr.HeadSha is not null && !diff.IsBinary && !SinceLastReview && !_diffFromMark;
         var items = new List<DiffThreadItem>();
-        var placement = ThreadAnchoring.Place(diff.Lines, Pr.Details?.Threads ?? [], file.Path);
+        // Left-side comments are numbered against the base, so they'd land on the wrong lines there.
+        var relative = SinceLastReview || _diffFromMark;
+        var placeable = (Pr.Details?.Threads ?? []).Where(t => !relative || t.Anchor.Side != DiffSide.Left);
+        var placement = ThreadAnchoring.Place(diff.Lines, placeable, file.Path);
         foreach (var (line, threads) in placement.ByLine)
         {
             foreach (var thread in threads)
@@ -1005,7 +1207,7 @@ public sealed partial class PullRequestReviewViewModel : ObservableObject, IComm
                 items.Add(new DiffThreadItem(line, Pr.ThreadFor(thread), thread.Anchor.Side));
             }
         }
-        if (Pr.Composer is { } composer && composer.Anchor.Path == file.Path) items.Add(new DiffThreadItem(composer.LineIndex, composer, composer.Anchor.Side));
+        if (Pr.Composer is { } composer && composer.Anchor.Path == file.Path && !relative) items.Add(new DiffThreadItem(composer.LineIndex, composer, composer.Anchor.Side));
         DiffThreads = items.OrderBy(i => i.LineIndex).ToList();
     }
 

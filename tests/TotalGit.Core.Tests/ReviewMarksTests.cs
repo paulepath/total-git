@@ -111,6 +111,47 @@ public sealed class ReviewMarksTests : IDisposable
         Assert.Equal([4, 5], delta.NewLines.Order());
         Assert.Equal([4, 22], delta.RemovedBefore.Order());
         Assert.Equal(3, delta.Count);
+        Assert.Equal((2, 2), (delta.AddedSince, delta.RemovedSince));
+    }
+
+    [Fact]
+    public void Delta_tells_older_changes_from_new_ones_in_the_whole_review()
+    {
+        // Base: a b c d. At the mark: a X c d (b rewritten as X), and Y added after d. Now: a X Z d (c rewritten), Y gone.
+        FileDiff before = new("a.py", false,
+        [
+            new(DiffLineKind.Hunk, null, null, "@@ -1,4 +1,5 @@"),
+            new(DiffLineKind.Context, 1, 1, "a"),
+            new(DiffLineKind.Removed, 2, null, "b"),
+            new(DiffLineKind.Added, null, 2, "X"),
+            new(DiffLineKind.Context, 3, 3, "c"),
+            new(DiffLineKind.Context, 4, 4, "d"),
+            new(DiffLineKind.Added, null, 5, "Y"),
+        ], false);
+        FileDiff since = new("a.py", false,
+        [
+            new(DiffLineKind.Hunk, null, null, "@@ -2,4 +2,3 @@"),
+            new(DiffLineKind.Context, 2, 2, "X"),
+            new(DiffLineKind.Removed, 3, null, "c"),
+            new(DiffLineKind.Added, null, 3, "Z"),
+            new(DiffLineKind.Context, 4, 4, "d"),
+            new(DiffLineKind.Removed, 5, null, "Y"),
+        ], false);
+
+        var delta = ReviewDelta.From(since, before);
+
+        // The whole review: -b +X (before the mark), -c +Z (since).
+        Assert.True(delta.IsOlder(new DiffLine(DiffLineKind.Removed, 2, null, "b")));
+        Assert.True(delta.IsOlder(new DiffLine(DiffLineKind.Added, null, 2, "X")));
+        Assert.False(delta.IsOlder(new DiffLine(DiffLineKind.Removed, 3, null, "c")));
+        Assert.False(delta.IsOlder(new DiffLine(DiffLineKind.Added, null, 3, "Z")));
+        // Y was added and removed since the base, so only a mark shows where it went: below d, the last line.
+        Assert.Equal([5], delta.RemovedBefore);
+        var shown = ReviewDelta.ShownNewLines([new(DiffLineKind.Context, 4, 4, "d")]);
+        Assert.Equal((false, true), delta.RemovedSinceAround(4, shown));
+        Assert.False(delta.HasUnplacedRemovals(shown));
+        Assert.True(delta.HasUnplacedRemovals(ReviewDelta.ShownNewLines([new(DiffLineKind.Context, 1, 1, "a")])));
+        Assert.Equal((1, 2), (delta.AddedSince, delta.RemovedSince));
     }
 
     [Theory]
